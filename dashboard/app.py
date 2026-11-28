@@ -1,17 +1,4 @@
-"""KhmerAnnotate Quality & Training Tracker — Streamlit + Neon PostgreSQL Dashboard.
-
-Tracks expected Capstone targets vs actual pipeline results across Stages 1–5
-so the whole team (and advisors) can inspect dataset provenance, zero-leakage
-audits, IAA scores, label QA errors, and XLM-R NER training runs in one shared
-place backed by Neon PostgreSQL.
-
-Run locally:
-    streamlit run dashboard/app.py
-
-Deploy on Streamlit Community Cloud + Neon:
-    Set ``DATABASE_URL = "postgresql://...neon.tech/neondb?sslmode=require"``
-    in Streamlit Secrets (see ``dashboard/README.md``).
-"""
+"""KhmerAnnotate — XLM-R Final Quality & Training Dashboard (Streamlit + Neon PostgreSQL)."""
 
 from __future__ import annotations
 
@@ -46,24 +33,29 @@ TEAM_MEMBERS = [
     "Vibolrathana (Tools Lead)",
 ]
 
-STAGES = [
-    "Stage 1: Collector",
-    "Stage 2: Cleaner & Segmenter",
-    "Stage 3: Guidelines & INCEpTION",
-    "Stage 4: Quality Gate (IAA & Splits)",
-    "Stage 5: XLM-R Training & Eval",
+XLMR_QUALITY_SPEC = [
+    ("overall_f1", "Overall Span F1 (Micro)", ">= 0.70", "Primary XLM-R benchmark (held-out test)"),
+    ("per_f1", "PER F1 (Person)", ">= 0.70", "Titles/honorifics excluded (លោក = O)"),
+    ("loc_f1", "LOC F1 (Location)", ">= 0.70", "ខេត្ត/ខណ្ឌ included; ប្រទេស/តំបន់ excluded"),
+    ("org_f1", "ORG F1 (Organisation)", ">= 0.70", "Outermost institutional span"),
+]
+
+DATA_GATE_SPEC = [
+    ("curated_sentences", "Curated Sentences", ">= 2,000"),
+    ("iaa_span_f1", "IAA Agreement (Span F1)", ">= 0.80"),
+    ("qa_open_errors", "Label Checker Errors", "= 0"),
+    ("doc_leakage_count", "Train/Test Article Leakage", "= 0"),
+    ("broken_khmer_clusters", "Broken Khmer Clusters", "= 0"),
 ]
 
 st.set_page_config(
-    page_title="KhmerAnnotate — Quality & Training Dashboard",
+    page_title="KhmerAnnotate — XLM-R Quality Tracker",
     page_icon=":bar_chart:",
     layout="wide",
-    initial_sidebar_state="expanded",
 )
 
 
 def _resolve_database_url() -> str:
-    """Read DATABASE_URL from Streamlit secrets first, then environment variables."""
     try:
         secret_url = st.secrets.get("DATABASE_URL", "")
         if secret_url:
@@ -80,14 +72,6 @@ def get_db(database_url: str) -> QualityTrackerDB:
     return db
 
 
-def _status_badge(status: str) -> str:
-    return {
-        "PASS": "PASS",
-        "FAIL": "FAIL",
-        "PENDING": "PENDING",
-    }.get(status, status)
-
-
 def _to_csv_bytes(rows: list[dict[str, Any]]) -> bytes:
     if not rows:
         return b""
@@ -98,260 +82,116 @@ def _to_csv_bytes(rows: list[dict[str, Any]]) -> bytes:
     return buf.getvalue().encode("utf-8")
 
 
+def _fmt_f1(val: float | None, target: float = 0.70) -> tuple[str, str]:
+    if val is None:
+        return "—", f"Target >= {target:.2f}"
+    delta = val - target
+    return f"{val:.4f}", f"{delta:+.4f} vs {target:.2f}"
+
+
 def main() -> None:
-    db_url = _resolve_database_url()
-    db = get_db(db_url)
+    db = get_db(_resolve_database_url())
     scorecard = db.compute_readiness_scorecard()
-
-    # Sidebar: deployment status & quick refresh
-    with st.sidebar:
-        st.title("KhmerAnnotate")
-        st.caption("Capstone Group 01 — NER Quality & Training Tracker")
-        if db.is_postgres:
-            st.success("Connected: Neon PostgreSQL")
-        else:
-            st.info(f"Local Mode: SQLite\n`{db.sqlite_path}`")
-            st.caption("Set `DATABASE_URL` in Streamlit Secrets to sync with Neon PostgreSQL.")
-
-        st.divider()
-        st.metric("Capstone Readiness", f"{scorecard['readiness_pct']:.1f}%")
-        st.progress(min(max(scorecard["readiness_pct"] / 100.0, 0.0), 1.0))
-        st.caption(
-            f"Passed: {scorecard['passed']} | Failed: {scorecard['failed']} | Pending: {scorecard['pending']}"
-        )
-        if st.button("Refresh Data"):
-            st.rerun()
-
-    st.title("KhmerAnnotate — Final Quality & Training Dashboard")
-    st.caption(
-        "Shared live tracker comparing desired Capstone I benchmarks against recorded "
-        "dataset integrity, IAA agreement, label QA audits, and XLM-R NER evaluations."
-    )
-
-    # Top KPI Strip
+    items_by_key = {item["target_key"]: item for item in scorecard["items"]}
     latest_run = scorecard["latest_run"]
     latest_iaa = scorecard["latest_iaa"]
     latest_qa = scorecard["latest_qa"]
     latest_snap = scorecard["latest_snapshot"]
 
-    c1, c2, c3, c4, c5 = st.columns(5)
-    with c1:
-        st.metric(
-            "Target Readiness",
-            f"{scorecard['passed']}/{scorecard['total_targets']}",
-            f"{scorecard['readiness_pct']:.0f}% ready",
+    # Sidebar — compact status only
+    with st.sidebar:
+        st.markdown("### KhmerAnnotate")
+        st.caption("XLM-RoBERTa NER Quality Tracker")
+        st.success("DB: Neon PostgreSQL") if db.is_postgres else st.info("DB: Local SQLite")
+        st.metric("Gates Passed", f"{scorecard['passed']} / {scorecard['total_targets']}")
+        st.progress(min(max(scorecard["readiness_pct"] / 100.0, 0.0), 1.0))
+        st.markdown(
+            "**Model Spec**\n"
+            "- Base: `xlm-roberta-base`\n"
+            "- Schema: `CoNLL-2002` (7 BIO)\n"
+            "- Split: `80/10/10` by article (`seed=42`)\n"
+            "- Target F1: `>= 0.70`"
         )
-    with c2:
-        if latest_run:
-            delta_f1 = latest_run["overall_f1"] - 0.70
-            st.metric(
-                "Latest Overall F1",
-                f"{latest_run['overall_f1']:.4f}",
-                f"{delta_f1:+.4f} vs 0.70",
-            )
-        else:
-            st.metric("Latest Overall F1", "Pending", "Target >= 0.70")
-    with c3:
-        if latest_iaa and latest_iaa["span_f1"] is not None:
-            delta_iaa = latest_iaa["span_f1"] - 0.80
-            st.metric(
-                "Latest IAA Span F1",
-                f"{latest_iaa['span_f1']:.4f}",
-                f"{delta_iaa:+.4f} vs 0.80",
-            )
-        else:
-            st.metric("Latest IAA Span F1", "Pending", "Target >= 0.80")
-    with c4:
-        if latest_qa:
-            err = latest_qa["error_count"]
-            st.metric("Label QA Errors", str(err), "PASS (0)" if err == 0 else "Fix required", delta_color="inverse")
-        else:
-            st.metric("Label QA Errors", "Pending", "Target = 0")
-    with c5:
-        if latest_snap:
-            leak = "LEAK!" if latest_snap["has_doc_leakage"] else "0 Leakage"
-            st.metric("Article Leakage", leak, f"Seed {latest_snap['seed']}")
-        else:
-            st.metric("Article Leakage", "Pending", "Target = 0")
+        if st.button("Refresh"):
+            st.rerun()
 
-    tab_score, tab_data, tab_qa, tab_train, tab_record, tab_team = st.tabs(
-        [
-            "Target Scorecard",
-            "Dataset & Leakage",
-            "IAA & QA Gate",
-            "XLM-R Training Runs",
-            "Upload / Record Results",
-            "Team Progress Log",
-        ]
-    )
+    st.markdown("## XLM-RoBERTa Final Quality Targets")
+
+    # 1. Hero Strip: XLM-R Final Model Quality (Overall, PER, LOC, ORG)
+    m1, m2, m3, m4 = st.columns(4)
+    val, delta = _fmt_f1(latest_run["overall_f1"] if latest_run else None)
+    m1.metric("Overall Test F1", val, delta)
+
+    val, delta = _fmt_f1(latest_run["per_f1"] if latest_run else None)
+    m2.metric("PER F1 (Person)", val, delta)
+
+    val, delta = _fmt_f1(latest_run["loc_f1"] if latest_run else None)
+    m3.metric("LOC F1 (Location)", val, delta)
+
+    val, delta = _fmt_f1(latest_run["org_f1"] if latest_run else None)
+    m4.metric("ORG F1 (Organisation)", val, delta)
+
+    # 2. Compact Pre-Training Gates Strip
+    g1, g2, g3, g4 = st.columns(4)
+    sents_act = items_by_key.get("curated_sentences", {}).get("actual_value")
+    g1.metric("Curated Sentences", "—" if sents_act is None else f"{int(sents_act):,}", "Target >= 2,000")
+
+    iaa_act = latest_iaa["span_f1"] if (latest_iaa and latest_iaa["span_f1"] is not None) else None
+    g2.metric("IAA Agreement F1", "—" if iaa_act is None else f"{iaa_act:.4f}", "Target >= 0.80")
+
+    qa_err = latest_qa["error_count"] if latest_qa else None
+    g3.metric("Label QA Errors", "—" if qa_err is None else str(qa_err), "Target = 0")
+
+    leak_status = "—" if not latest_snap else ("LEAK" if latest_snap["has_doc_leakage"] else "0 (Pass)")
+    g4.metric("Article Leakage", leak_status, "Target = 0")
+
+    tab_xlmr, tab_gates, tab_log = st.tabs(["XLM-R Quality", "Data & QA Gates", "Log / Sync"])
 
     # ------------------------------------------------------------------
-    # Tab 1: Desired vs Actual Scorecard
-    with tab_score:
-        st.subheader("Expected vs Actual Quality Benchmarks")
-        score_rows = [
-            {
-                "Stage": item["stage"],
-                "Quality Benchmark": item["label"],
-                "Expected": f"{item['operator']} {item['expected_value']:g}",
-                "Actual": "Pending" if item["actual_value"] is None else f"{item['actual_value']:g}",
-                "Gap": "—" if item["delta"] is None else f"{item['delta']:+g}",
-                "Status": _status_badge(item["status"]),
-                "Owner": item["owner"],
-                "Notes": item["notes"],
-            }
-            for item in scorecard["items"]
-        ]
-        st.dataframe(pd.DataFrame(score_rows), hide_index=True)
+    # Tab 1: XLM-R Final Quality (clean charts + compact spec table)
+    with tab_xlmr:
+        col_spec, col_chart = st.columns([1.2, 1])
 
-        with st.expander("Edit Expected Quality Targets"):
-            targets = db.list_targets()
-            target_keys = [t["target_key"] for t in targets]
-            selected_key = st.selectbox("Select Target Benchmark", target_keys)
-            current = next(t for t in targets if t["target_key"] == selected_key)
-            with st.form("edit_target_form"):
-                col_a, col_b, col_c = st.columns(3)
-                new_op = col_a.selectbox(
-                    "Condition", [">=", "<=", "="], index=[">=", "<=", "="].index(current["operator"])
-                )
-                new_val = col_b.number_input("Expected Value", value=float(current["expected_value"]), format="%.4f")
-                new_owner = col_c.text_input("Owner", value=current["owner"])
-                new_notes = st.text_input("Notes", value=current["notes"])
-                if st.form_submit_button("Save Target"):
-                    db.upsert_target(
-                        target_key=current["target_key"],
-                        stage=current["stage"],
-                        label=current["label"],
-                        expected_value=new_val,
-                        operator=new_op,
-                        unit=current["unit"],
-                        owner=new_owner,
-                        notes=new_notes,
-                    )
-                    st.success(f"Updated target `{selected_key}`.")
-                    st.rerun()
-
-    # ------------------------------------------------------------------
-    # Tab 2: Dataset & Zero-Leakage Funnel
-    with tab_data:
-        st.subheader("Dataset Lineage, Entity Balance & Zero-Leakage Audit")
-        snapshots = db.list_snapshots()
-        if not snapshots:
-            st.info(
-                "No dataset snapshots recorded yet. Run `checker/prepare_splits.py` and upload "
-                "`split_report.json` in the **Upload / Record Results** tab or via `dashboard/sync.py split`."
-            )
-        else:
-            snap = snapshots[0]
-            col_left, col_right = st.columns(2)
-            with col_left:
-                st.markdown(f"**Latest Snapshot:** `{snap['snapshot_name']}` ({snap['sources']} | {snap['licence']})")
-                funnel_df = pd.DataFrame(
+        with col_spec:
+            st.markdown("#### Final Model Quality Definition")
+            spec_rows = []
+            for key, label, target_str, rule in XLMR_QUALITY_SPEC:
+                item = items_by_key.get(key, {})
+                act = item.get("actual_value")
+                spec_rows.append(
                     {
-                        "Stage": ["Raw Articles", "Cleaned", "Segmented", "Annotated", "Train", "Dev", "Test"],
-                        "Count": [
-                            snap["raw_articles"],
-                            snap["cleaned_sentences"],
-                            snap["segmented_sentences"],
-                            snap["annotated_sentences"],
-                            snap["train_sentences"],
-                            snap["dev_sentences"],
-                            snap["test_sentences"],
-                        ],
+                        "Metric": label,
+                        "Target": target_str,
+                        "Actual": "—" if act is None else f"{act:.4f}",
+                        "Status": item.get("status", "PENDING"),
+                        "Criteria": rule,
                     }
-                ).set_index("Stage")
-                st.bar_chart(funnel_df)
-            with col_right:
-                st.markdown("**Entity Distribution (PER / LOC / ORG)**")
-                ent_df = pd.DataFrame(
-                    {
-                        "Entity": ["PER", "LOC", "ORG"],
-                        "Count": [snap["per_entities"], snap["loc_entities"], snap["org_entities"]],
-                    }
-                ).set_index("Entity")
-                st.bar_chart(ent_df)
-                if snap["has_doc_leakage"]:
-                    st.error("Document leakage detected in latest snapshot! Re-run `checker/prepare_splits.py`.")
-                else:
-                    st.success(
-                        f"Zero document leakage verified (seed={snap['seed']}, "
-                        f"broken Khmer clusters={snap['broken_khmer_clusters']})."
-                    )
-
-            st.markdown("**All Recorded Snapshots**")
-            st.dataframe(pd.DataFrame(snapshots), hide_index=True)
-
-    # ------------------------------------------------------------------
-    # Tab 3: IAA & Label QA Gate
-    with tab_qa:
-        st.subheader("Stage 4 Quality Gate — Inter-Annotator Agreement & Label Checks")
-        iaa_list = db.list_qa_checks("iaa")
-        qa_list = db.list_qa_checks("label_audit")
-
-        col_iaa, col_qa = st.columns(2)
-        with col_iaa:
-            st.markdown("### Inter-Annotator Agreement (`checker/agreement.py`)")
-            if not iaa_list:
-                st.info("No IAA runs recorded yet. Target: Span F1 >= 0.80 on ~200 double-labeled sentences.")
-            else:
-                st.dataframe(
-                    pd.DataFrame(
-                        [
-                            {
-                                "Batch": r["batch_name"],
-                                "Annotators": r["annotators"],
-                                "Sents": r["sentences_checked"],
-                                "Span F1": r["span_f1"],
-                                "Token Kappa": r["token_kappa"],
-                                "Entity Kappa": r["entity_only_kappa"],
-                                "Pass": r["passed"],
-                                "Date": r["created_at"],
-                            }
-                            for r in iaa_list
-                        ]
-                    ),
-                    hide_index=True,
                 )
+            st.dataframe(pd.DataFrame(spec_rows), hide_index=True)
 
-        with col_qa:
-            st.markdown("### Automated Label Audit (`checker/label_checker.py`)")
-            if not qa_list:
-                st.info("No label audits recorded yet. Target: 0 errors before training.")
-            else:
-                st.dataframe(
-                    pd.DataFrame(
-                        [
-                            {
-                                "Batch": r["batch_name"],
-                                "Sents": r["sentences_checked"],
-                                "Errors": r["error_count"],
-                                "Warnings": r["warning_count"],
-                                "Pass": r["passed"],
-                                "By": r["recorded_by"],
-                                "Date": r["created_at"],
-                            }
-                            for r in qa_list
-                        ]
-                    ),
-                    hide_index=True,
-                )
+        with col_chart:
+            st.markdown("#### Target (`0.70`) vs Latest XLM-R F1")
+            chart_df = pd.DataFrame(
+                {
+                    "Target (0.70)": [0.70, 0.70, 0.70, 0.70],
+                    "Actual F1": [
+                        float(latest_run["overall_f1"]) if latest_run else 0.0,
+                        float(latest_run["per_f1"]) if latest_run else 0.0,
+                        float(latest_run["loc_f1"]) if latest_run else 0.0,
+                        float(latest_run["org_f1"]) if latest_run else 0.0,
+                    ],
+                },
+                index=["Overall", "PER", "LOC", "ORG"],
+            )
+            st.bar_chart(chart_df)
 
-    # ------------------------------------------------------------------
-    # Tab 4: XLM-R Training Runs
-    with tab_train:
-        st.subheader("Stage 5 Experiments — XLM-RoBERTa / mDeBERTa-v3 NER Runs")
         runs = db.list_training_runs()
-        if not runs:
-            st.info(
-                "No training runs recorded yet. Once you finish a Colab GPU run, upload "
-                "`run_summary.json` / `metrics.json` or run `python dashboard/sync.py train ...`."
-            )
-        else:
-            table_rows = [
+        if runs:
+            st.markdown("#### Experiment Runs")
+            run_table = [
                 {
                     "Run": r["run_name"],
                     "Model": r["model_name"],
-                    "Dataset": r["snapshot_name"],
                     "Split": r["split_evaluated"],
                     "Epochs": r["epochs"],
                     "LR": r["learning_rate"],
@@ -361,212 +201,200 @@ def main() -> None:
                     "PER F1": round(r["per_f1"], 4),
                     "LOC F1": round(r["loc_f1"], 4),
                     "ORG F1": round(r["org_f1"], 4),
-                    "Meets 0.70": r["meets_target"],
-                    "Device": r["device"],
-                    "Date": r["created_at"],
+                    "Pass (>=0.70)": r["meets_target"],
+                    "Date": r["created_at"][:10],
                 }
                 for r in runs
             ]
-            st.dataframe(pd.DataFrame(table_rows), hide_index=True)
+            st.dataframe(pd.DataFrame(run_table), hide_index=True)
 
-            st.download_button(
-                "Download Experiment Table (CSV)",
-                data=_to_csv_bytes(table_rows),
-                file_name="khmerannotate_experiment_runs.csv",
-                mime="text/csv",
-            )
-
-            run_names = [f"#{r['id']} — {r['run_name']} ({r['model_name']})" for r in runs]
-            chosen_idx = st.selectbox("Inspect Run Breakdown", range(len(runs)), format_func=lambda i: run_names[i])
-            chosen = runs[chosen_idx]
-
-            col_f1, col_err = st.columns(2)
-            with col_f1:
-                st.markdown("**Per-Entity Span F1 vs Target (0.70)**")
-                f1_df = pd.DataFrame(
-                    {
-                        "Metric": ["PER", "LOC", "ORG", "Overall", "Target"],
-                        "F1": [
-                            chosen["per_f1"],
-                            chosen["loc_f1"],
-                            chosen["org_f1"],
-                            chosen["overall_f1"],
-                            0.70,
-                        ],
-                    }
-                ).set_index("Metric")
-                st.bar_chart(f1_df)
-            with col_err:
-                st.markdown("**Span Error Breakdown**")
-                err_df = pd.DataFrame(
-                    {
-                        "Category": ["Correct", "Boundary", "Type", "Boundary+Type", "Missed (FN)", "Spurious (FP)"],
-                        "Spans": [
-                            chosen["err_correct"],
-                            chosen["err_boundary"],
-                            chosen["err_type"],
-                            chosen["err_boundary_type"],
-                            chosen["err_missed"],
-                            chosen["err_spurious"],
-                        ],
-                    }
-                ).set_index("Category")
-                st.bar_chart(err_df)
+            c_dl, c_err = st.columns([1, 2])
+            with c_dl:
+                st.download_button(
+                    "Export Runs CSV",
+                    data=_to_csv_bytes(run_table),
+                    file_name="xlmr_training_runs.csv",
+                    mime="text/csv",
+                )
+            with c_err:
+                latest = runs[0]
+                if any(
+                    latest[k] > 0
+                    for k in ("err_correct", "err_boundary", "err_type", "err_missed", "err_spurious")
+                ):
+                    err_df = pd.DataFrame(
+                        {
+                            "Spans": [
+                                latest["err_correct"],
+                                latest["err_boundary"],
+                                latest["err_type"],
+                                latest["err_missed"],
+                                latest["err_spurious"],
+                            ]
+                        },
+                        index=["Correct", "Boundary Err", "Type Err", "Missed (FN)", "Spurious (FP)"],
+                    )
+                    st.bar_chart(err_df)
 
     # ------------------------------------------------------------------
-    # Tab 5: Upload JSON Artifacts or Log Manually
-    with tab_record:
-        st.subheader("Import Pipeline JSON Artifact (Recommended)")
-        st.caption(
-            "Drop JSON files generated by `checker/` or `baseline/` directly into the database—no manual typing."
-        )
+    # Tab 2: Pre-Training Data & QA Gates
+    with tab_gates:
+        col_g, col_d = st.columns(2)
+        with col_g:
+            st.markdown("#### Required Pre-Training Gates")
+            gate_rows = []
+            for key, label, target_str in DATA_GATE_SPEC:
+                item = items_by_key.get(key, {})
+                act = item.get("actual_value")
+                gate_rows.append(
+                    {
+                        "Gate": label,
+                        "Expected": target_str,
+                        "Actual": "—" if act is None else f"{act:g}",
+                        "Status": item.get("status", "PENDING"),
+                    }
+                )
+            st.dataframe(pd.DataFrame(gate_rows), hide_index=True)
 
-        col_up1, col_up2 = st.columns(2)
-        with col_up1:
-            artifact_type = st.selectbox(
-                "Artifact Type",
+        with col_d:
+            st.markdown("#### Latest Dataset Split (`80/10/10`)")
+            if latest_snap:
+                split_df = pd.DataFrame(
+                    {
+                        "Sentences": [
+                            latest_snap["train_sentences"],
+                            latest_snap["dev_sentences"],
+                            latest_snap["test_sentences"],
+                        ]
+                    },
+                    index=["Train (80%)", "Dev (10%)", "Test (10%)"],
+                )
+                st.bar_chart(split_df)
+            else:
+                st.caption("No split recorded yet.")
+
+        iaa_list = db.list_qa_checks("iaa", limit=10)
+        qa_list = db.list_qa_checks("label_audit", limit=10)
+        if iaa_list or qa_list:
+            c_iaa, c_qa = st.columns(2)
+            if iaa_list:
+                with c_iaa:
+                    st.markdown("#### IAA Checks")
+                    st.dataframe(
+                        pd.DataFrame(
+                            [
+                                {
+                                    "Batch": r["batch_name"],
+                                    "Sents": r["sentences_checked"],
+                                    "Span F1": r["span_f1"],
+                                    "Kappa": r["token_kappa"],
+                                    "Pass": r["passed"],
+                                }
+                                for r in iaa_list
+                            ]
+                        ),
+                        hide_index=True,
+                    )
+            if qa_list:
+                with c_qa:
+                    st.markdown("#### Label QA Checks")
+                    st.dataframe(
+                        pd.DataFrame(
+                            [
+                                {
+                                    "Batch": r["batch_name"],
+                                    "Sents": r["sentences_checked"],
+                                    "Errors": r["error_count"],
+                                    "Warnings": r["warning_count"],
+                                    "Pass": r["passed"],
+                                }
+                                for r in qa_list
+                            ]
+                        ),
+                        hide_index=True,
+                    )
+
+    # ------------------------------------------------------------------
+    # Tab 3: Log / Sync Results (Quick Form + JSON Drop)
+    with tab_log:
+        col_form, col_json = st.columns(2)
+
+        with col_form:
+            st.markdown("#### Log XLM-R Run")
+            with st.form("quick_run_form"):
+                f1, f2 = st.columns(2)
+                run_name = f1.text_input("Run Name", value="xlmr-v1-seed42")
+                model_name = f2.selectbox(
+                    "Model", ["xlm-roberta-base", "microsoft/mdeberta-v3-base"]
+                )
+
+                f3, f4, f5, f6 = st.columns(4)
+                overall_f1 = f3.number_input("Overall F1", 0.0, 1.0, 0.74, 0.01)
+                per_f1 = f4.number_input("PER F1", 0.0, 1.0, 0.78, 0.01)
+                loc_f1 = f5.number_input("LOC F1", 0.0, 1.0, 0.75, 0.01)
+                org_f1 = f6.number_input("ORG F1", 0.0, 1.0, 0.70, 0.01)
+
+                f7, f8, f9 = st.columns(3)
+                prec = f7.number_input("Precision", 0.0, 1.0, 0.75, 0.01)
+                rec = f8.number_input("Recall", 0.0, 1.0, 0.73, 0.01)
+                by = f9.selectbox("By", TEAM_MEMBERS)
+
+                if st.form_submit_button("Save Run", type="primary"):
+                    db.record_training_run(
+                        run_name=run_name,
+                        model_name=model_name,
+                        overall_precision=prec,
+                        overall_recall=rec,
+                        overall_f1=overall_f1,
+                        macro_f1=round((per_f1 + loc_f1 + org_f1) / 3.0, 4),
+                        per_f1=per_f1,
+                        loc_f1=loc_f1,
+                        org_f1=org_f1,
+                        recorded_by=by,
+                    )
+                    st.success("Saved XLM-R run.")
+                    st.rerun()
+
+        with col_json:
+            st.markdown("#### Upload Pipeline JSON")
+            kind = st.selectbox(
+                "JSON Type",
                 [
-                    "Training Run (run_summary.json / metrics.json)",
+                    "XLM-R Eval / Summary (metrics.json / run_summary.json)",
                     "IAA Report (iaa_metrics.json)",
-                    "Label QA Audit (qa_report.json)",
-                    "Split & Lineage Report (split_report.json)",
+                    "Label QA Report (qa_report.json)",
+                    "Split Report (split_report.json)",
                 ],
             )
-            recorded_by = st.selectbox("Recorded By", TEAM_MEMBERS)
-            label_name = st.text_input("Run / Batch / Snapshot Name", value="v1-run-01")
-            notes = st.text_input("Notes (optional)", value="")
+            tag = st.text_input("Name / Batch", value="v1-curated")
+            up_by = st.selectbox("Recorded By", TEAM_MEMBERS, key="up_by")
+            uploaded = st.file_uploader("JSON File", type=["json"])
 
-        with col_up2:
-            uploaded_main = st.file_uploader("Primary JSON File", type=["json"], key="main_json")
-            uploaded_eval = None
-            if artifact_type.startswith("Training Run"):
-                uploaded_eval = st.file_uploader(
-                    "Optional eval metrics.json (for span error counts)", type=["json"], key="eval_json"
-                )
-                snapshot_ref = st.text_input("Dataset Snapshot Name", value="v1-curated")
-            elif artifact_type.startswith("Split"):
-                src_text = st.text_input("Sources", value="VOA Khmer")
-                lic_text = st.text_input("Licence", value="Public Domain")
-
-        if st.button("Save Uploaded Artifact to Database", type="primary"):
-            if uploaded_main is None:
-                st.warning("Please upload a JSON file first.")
-            else:
-                try:
-                    main_payload = json.loads(uploaded_main.getvalue().decode("utf-8"))
-                    if artifact_type.startswith("Training Run"):
-                        eval_payload = (
-                            json.loads(uploaded_eval.getvalue().decode("utf-8"))
-                            if uploaded_eval is not None
-                            else None
-                        )
-                        if "metrics" in main_payload and eval_payload is None:
-                            row_id = ingest_training_payload(
-                                db,
-                                run_name=label_name,
-                                eval_payload=main_payload,
-                                snapshot_name=snapshot_ref,
-                                recorded_by=recorded_by,
-                                notes=notes,
-                            )
-                        else:
-                            row_id = ingest_training_payload(
-                                db,
-                                run_name=label_name,
-                                summary_payload=main_payload,
-                                eval_payload=eval_payload,
-                                snapshot_name=snapshot_ref,
-                                recorded_by=recorded_by,
-                                notes=notes,
-                            )
-                    elif artifact_type.startswith("IAA"):
-                        row_id = ingest_iaa_payload(
-                            db, main_payload, batch_name=label_name, recorded_by=recorded_by, notes=notes
-                        )
-                    elif artifact_type.startswith("Label QA"):
-                        row_id = ingest_qa_payload(
-                            db, main_payload, batch_name=label_name, recorded_by=recorded_by, notes=notes
-                        )
-                    else:
-                        row_id = ingest_split_payload(
-                            db,
-                            main_payload,
-                            snapshot_name=label_name,
-                            sources=src_text,
-                            licence=lic_text,
-                            recorded_by=recorded_by,
-                            notes=notes,
-                        )
-                    st.success(f"Saved record #{row_id} to {db.backend_label}!")
-                    st.rerun()
-                except Exception as exc:
-                    st.error(f"Could not ingest JSON: {exc}")
-
-        st.divider()
-        with st.expander("Manual Training Run Entry"):
-            with st.form("manual_run_form"):
-                mc1, mc2, mc3 = st.columns(3)
-                m_run = mc1.text_input("Run Name", value="xlmr-baseline-v1")
-                m_model = mc2.text_input("Model Name", value="xlm-roberta-base")
-                m_snap = mc3.text_input("Dataset Snapshot", value="v1-curated")
-
-                mc4, mc5, mc6, mc7 = st.columns(4)
-                m_prec = mc4.number_input("Precision", min_value=0.0, max_value=1.0, value=0.75, step=0.01)
-                m_rec = mc5.number_input("Recall", min_value=0.0, max_value=1.0, value=0.74, step=0.01)
-                m_f1 = mc6.number_input("Overall F1", min_value=0.0, max_value=1.0, value=0.745, step=0.01)
-                m_split = mc7.selectbox("Split", ["test", "dev"])
-
-                mc8, mc9, mc10 = st.columns(3)
-                m_per = mc8.number_input("PER F1", min_value=0.0, max_value=1.0, value=0.78, step=0.01)
-                m_loc = mc9.number_input("LOC F1", min_value=0.0, max_value=1.0, value=0.75, step=0.01)
-                m_org = mc10.number_input("ORG F1", min_value=0.0, max_value=1.0, value=0.70, step=0.01)
-
-                m_by = st.selectbox("Team Member", TEAM_MEMBERS, key="manual_by")
-                m_notes = st.text_input("Notes", key="manual_notes")
-                if st.form_submit_button("Record Training Run"):
-                    row_id = db.record_training_run(
-                        run_name=m_run,
-                        snapshot_name=m_snap,
-                        model_name=m_model,
-                        split_evaluated=m_split,
-                        overall_precision=m_prec,
-                        overall_recall=m_rec,
-                        overall_f1=m_f1,
-                        macro_f1=round((m_per + m_loc + m_org) / 3.0, 4),
-                        per_f1=m_per,
-                        loc_f1=m_loc,
-                        org_f1=m_org,
-                        recorded_by=m_by,
-                        notes=m_notes,
-                    )
-                    st.success(f"Saved manual training run #{row_id}!")
-                    st.rerun()
-
-    # ------------------------------------------------------------------
-    # Tab 6: Team Progress Log
-    with tab_team:
-        st.subheader("Shared Team Milestone & Blocker Log")
-        with st.form("milestone_form"):
-            tc1, tc2, tc3 = st.columns(3)
-            member = tc1.selectbox("Member", TEAM_MEMBERS)
-            stage = tc2.selectbox("Stage", STAGES)
-            status = tc3.selectbox("Status", ["in_progress", "done", "blocked", "planned"])
-            summary = st.text_area("Update / Blocker Summary", height=80)
-            if st.form_submit_button("Post Update"):
-                if not summary.strip():
-                    st.warning("Please enter a short summary.")
+            if st.button("Import JSON"):
+                if uploaded is None:
+                    st.warning("Select a JSON file first.")
                 else:
-                    db.add_milestone_update(
-                        member=member, stage=stage, status=status, summary=summary.strip()
-                    )
-                    st.success("Posted update to shared database.")
-                    st.rerun()
-
-        updates = db.list_milestone_updates()
-        if not updates:
-            st.info("No team updates posted yet.")
-        else:
-            st.dataframe(pd.DataFrame(updates), hide_index=True)
+                    try:
+                        payload = json.loads(uploaded.getvalue().decode("utf-8"))
+                        if kind.startswith("XLM-R"):
+                            if "metrics" in payload:
+                                ingest_training_payload(
+                                    db, run_name=tag, eval_payload=payload, recorded_by=up_by
+                                )
+                            else:
+                                ingest_training_payload(
+                                    db, run_name=tag, summary_payload=payload, recorded_by=up_by
+                                )
+                        elif kind.startswith("IAA"):
+                            ingest_iaa_payload(db, payload, batch_name=tag, recorded_by=up_by)
+                        elif kind.startswith("Label"):
+                            ingest_qa_payload(db, payload, batch_name=tag, recorded_by=up_by)
+                        else:
+                            ingest_split_payload(db, payload, snapshot_name=tag, recorded_by=up_by)
+                        st.success("Imported into database.")
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"Import failed: {exc}")
 
 
 if __name__ == "__main__":
