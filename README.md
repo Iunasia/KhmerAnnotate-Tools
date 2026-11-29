@@ -94,8 +94,14 @@ On MSYS2 the `hf` command is in `.venv\bin\hf.exe`.
 
 ## Collect VOA Khmer news
 
-The VOA collector checks `robots.txt`, waits between requests, skips likely
-AP/Reuters/AFP material, and appends only URLs that are not already saved.
+The VOA collector checks `robots.txt`, waits between requests, and appends
+only URLs that are not already saved. It skips AP/Reuters/AFP material: a
+wire story (agency name in the author or the start of the text), or an
+article whose last paragraphs name AP, AFP or Reuters (for example "some
+information in this report is from AP and Reuters"). It also skips articles
+that are not in Khmer: the "VOA Khmer in English" section, and any article
+whose text is less than 50% Khmer characters. Each saved article has a
+`section` field (for example politics or health), taken from the page.
 
 VOA Khmer stopped publishing on 15 March 2025, so category pages only show a
 limited set of old articles. Use `--source sitemap` to collect more.
@@ -111,7 +117,40 @@ python collector/voa_khmer_scraper.py --source sitemap --max 500 --delay 3
 python collector/voa_khmer_scraper.py --overwrite --max 50
 ```
 
-Output: `data/raw/voa_khmer/voa_khmer.jsonl`
+Output: `data/raw/voa_khmer/voa_khmer.jsonl` (change it with `--out`).
+
+### Spread articles across years and sections
+
+`--spread` reads all of VOA Khmer's archive sitemaps (about 72,000 articles,
+2002–2025) and picks articles spread evenly over time, in a fixed random
+order set by `--seed`. These limits decide what is saved:
+
+| Option | Meaning |
+|---|---|
+| `--min-year 2010` | Skip articles published before 2010 |
+| `--max-per-year 40` | Save at most 40 articles per year |
+| `--max-per-section 80` | Save at most 80 articles per section |
+| `--exclude FILE ...` | Do not save URLs that are already in these files |
+| `--favour-economy` | Try economy/business links (found by words in the URL, such as "trade" or "garment") more often: about 25% of tried links (`--favour-share`) |
+
+```powershell
+python collector/voa_khmer_scraper.py --spread --max 500 --min-year 2010 `
+  --max-per-year 40 --max-per-section 80 --seed 42 `
+  --exclude data/raw/voa_khmer/voa_khmer.jsonl `
+  --out data/raw/voa_khmer/voa_khmer_500.jsonl
+```
+
+Articles already in the `--out` file count towards the limits, so a stopped
+run can be started again with the same command. Saved articles that are not
+in Khmer do not count. `--max` is the number of new articles to save in this
+run.
+
+To list saved articles that the wire check would now skip (nothing is
+changed):
+
+```powershell
+python collector/check_wire_credits.py data/raw/voa_khmer/voa_khmer.jsonl
+```
 
 VOA-produced text is public domain, but third-party wire material is not. The
 automatic filter is a safeguard, not a legal guarantee; review records before
