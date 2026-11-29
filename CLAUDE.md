@@ -30,35 +30,36 @@ See `README.md` for usage of each script.
 
 ## Current state (update this section after each piece of work)
 
-Last updated: 2026-11-27
+Last updated: 2026-11-29
+
+v1 uses VOA only. Wikipedia and ODC scrapers are kept on branch
+future/other-sources (not used in v1).
 
 Done:
-- Collectors for VOA, Wikipedia (with `--sample`/`--seed` and filters) and ODC.
+- VOA collector (`collector/voa_khmer_scraper.py`). The Wikipedia and ODC
+  collectors and their tests were removed from `main` (see above).
 - `cleaner/clean_text.py`: removes hidden characters, normalises spaces,
   fixes Khmer typing order and vowel encoding, removes repeated marks, stores
   subscript ដ/ត one way (`្ត`, except `្ដ` after `ណ`), splits sentences at
   `។ ៕ ៚ ? !`, drops sentences with fewer than 10 Khmer characters.
-- Tests: `tests/test_collectors.py`, `tests/test_cleaner.py` (27 tests pass).
-- Cleaner run on all three sources (output in `data/processed/`):
-  ODC 238 articles -> 10,351 sentences; VOA 200 -> 3,055; Wikipedia 50 -> 1,968.
-  Total 488 articles -> 15,374 sentences.
+- Tests: `tests/test_collectors.py` (VOA), `tests/test_cleaner.py`
+  (19 tests pass).
+- Cleaner run on VOA: 200 articles -> 3,055 sentences.
+  (Earlier runs on ODC and Wikipedia are not part of v1.)
 - `huggingface_hub` installed in the venv; VOA and Wikipedia raw files
   downloaded from the Hugging Face dataset into `data/raw/`.
-- ODC blog inspected (5 posts): report in
-  `data/processed/odc_blog_inspection.html`. Posts live at `/km/<slug>/`,
-  not under `/km/blog/`; about 335 posts.
 
 Open:
-- ODC blog collector (`--include-blog`): proposal for skip rules is waiting
-  for the team's OK; no code written yet.
-- The Hugging Face dataset holds VOA and Wikipedia only; ODC raw data is not
-  uploaded there.
-- Wikipedia: 236 short sentences dropped by the cleaner (not yet looked at).
+- The Hugging Face dataset also still holds the Wikipedia file (not v1).
+- VOA wire check: 36 of the 200 raw VOA articles mention AP/AFP/Reuters; about
+  20 end with a "some information from AP/AFP/Reuters" credit line. The
+  scraper's wire filter only checks the first 1,000 characters. Team decision
+  needed.
 - The subscript ដ/ត rule was written from memory of SIL's `khnormal` and is
-  unverified; it rewrites ODC's usual `ណ្ត` spelling (1,401 changes). The team
-  must decide whether to keep it.
+  unverified (it made 1,401 changes on ODC text). The team must decide
+  whether to keep it.
 - Word segmentation for word-by-word annotation (candidate: `khmer-nltk`;
-  zero-width spaces in ODC text are word boundaries and are currently removed
+  zero-width spaces can mark word boundaries and are currently removed
   unless `--keep-zwsp` is used).
 - Output still contains headings, date lines and source captions (about 9%),
   46 duplicate sentences and a few very long sentences.

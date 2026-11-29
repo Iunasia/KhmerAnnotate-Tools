@@ -15,12 +15,18 @@ raw text      Unicode      label       QA and     XLM-R NER
 
 | Folder | Purpose | Status |
 |---|---|---|
-| `collector/` | Collect Khmer text from VOA, Wikipedia and ODC | Ready (250 raw articles collected) |
+| `collector/` | Collect Khmer news text from VOA Khmer | Ready (200 raw articles collected) |
 | `cleaner/` | Clean hidden characters, fix Khmer typing order and vowel encoding, split sentences | In progress (word splitting not done yet) |
 | `guidelines/` | Khmer annotation rulebook | Planned |
 | `checker/` | Flag annotation mistakes and measure agreement | Planned |
 | `baseline/` | Baseline XLM-RoBERTa model | Planned |
 | `data/` | Local raw and processed data (not committed) | Shared on Hugging Face |
+
+## Data source
+
+All text comes from **VOA Khmer** (khmer.voanews.com). Text produced by VOA
+is in the public domain; credit "VOA Khmer". Stories from wire services (AP,
+Reuters, AFP) are not public domain and are skipped by the collector.
 
 ## How we annotate
 
@@ -61,7 +67,7 @@ Ask the project lead for an invite to the `KhmerAnnotate` organisation, then:
 ```powershell
 pip install huggingface_hub
 hf auth login        # choose "Log in with your browser" and grant access to KhmerAnnotate
-hf download KhmerAnnotate/khmer-ner-raw --repo-type dataset --local-dir data/raw
+hf download KhmerAnnotate/khmer-ner-raw --repo-type dataset --include "voa_khmer/*" --local-dir data/raw
 ```
 
 This puts the files where the scripts expect them:
@@ -69,7 +75,6 @@ This puts the files where the scripts expect them:
 | File | Articles |
 |---|---|
 | `data/raw/voa_khmer/voa_khmer.jsonl` | 200 VOA Khmer news articles (Jan–Mar 2025) |
-| `data/raw/wikipedia_km/wikipedia_km.jsonl` | 50 Khmer Wikipedia articles (random sample, seed 42) |
 
 To upload new or updated files (needs write access):
 
@@ -112,110 +117,6 @@ VOA-produced text is public domain, but third-party wire material is not. The
 automatic filter is a safeguard, not a legal guarantee; review records before
 publishing a dataset.
 
-## Collect Khmer Wikipedia text
-
-This collector downloads the official compressed Khmer Wikipedia dump and
-streams it, so the full dump is never loaded into memory.
-
-```bash
-# Download the dump and export 50 random articles (same 50 for the same seed)
-python collector/wikipedia_khmer_scraper.py --max 50 --sample --seed 42
-
-# Export the first 1,000 articles in dump order
-python collector/wikipedia_khmer_scraper.py --max 1000
-
-# Process a dump that is already on disk
-python collector/wikipedia_khmer_scraper.py --dump path/to/kmwiki.xml.bz2 --max 1000
-
-# Download without extracting articles yet
-python collector/wikipedia_khmer_scraper.py --download-only
-```
-
-By default, articles shorter than 1,500 characters after cleaning, or less
-than 50% Khmer script, are skipped (`--min-chars`, `--min-khmer`).
-
-Output: `data/raw/wikipedia_km/wikipedia_km.jsonl`
-
-Wikipedia is encyclopaedic text, not news. Keep its URL/title attribution and
-follow its CC BY-SA/GFDL requirements when releasing derived data.
-
-## Collect Open Development Cambodia (ODC) Khmer topic pages
-
-`collector/odc_khmer_scraper.py` collects ODC's own Khmer topic pages
-(`/km/topics/<slug>/`). It finds them from the Khmer topic index and ODC's
-topic sitemap, then follows sub-topic links found inside each page.
-
-Run from the repository root in PowerShell:
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-
-# Test run: save 5 pages
-python collector/odc_khmer_scraper.py --max 5
-
-# Full run (about 10-15 minutes; stop with Ctrl+C and re-run to resume)
-python collector/odc_khmer_scraper.py
-
-# Also collect /km/profiles/ pages that contain real prose
-python collector/odc_khmer_scraper.py --include-profiles
-
-# Re-parse the saved HTML after changing the extraction code (no network)
-python collector/odc_khmer_scraper.py --offline --overwrite
-```
-
-Output in `data/raw/odc_km/`:
-
-| File | Contents |
-|---|---|
-| `odc_km.jsonl` | One page per line: `url`, `title`, `date_published`, `last_updated`, `page_modified`, `categories`, `text`, `source` (`"ODC"`), `licence` (`"CC BY-SA 4.0"`), `attribution`, `scraped_at`, `changed` (`false`; set to `true` after sentence splitting) |
-| `skipped.jsonl` | Every skipped page or link with its reason (`robots`, `news-summary`, `pdf`, `non-khmer`, `excluded-section`, `excluded-subdomain`, `map-page`, `not-odc-original`, `third-party`, `too-short`, `download-failed`, ...) |
-| `html/` | Raw HTML of every downloaded page, so pages can be re-parsed offline |
-
-`text` keeps only the main Khmer prose: paragraphs and plain-text bullet
-points. The numbered reference list, footnote numbers, images, photo captions,
-tables, quotations, "related topics" link lists, menus and the footer are
-removed. Zero-width spaces are kept for the `cleaner/` step. `last_updated`
-comes from the page's own "បានធ្វើបច្ចុប្បន្នភាព" ("updated") note when it
-has one, otherwise from the date in the page header. `page_modified` is always
-the header date.
-
-Already-saved URLs and permanently skipped URLs are not fetched again, so the
-scraper can be stopped and resumed. Pages that failed to download are retried
-on the next run. `--overwrite` rewrites the JSONL files but keeps the saved HTML.
-
-### ODC licence rules (follow these)
-
-Based on ODC's [Terms of Use](https://opendevelopmentcambodia.net/terms-of-use/):
-
-1. Collect **only original content written by ODC** (CC BY-SA 4.0): topic
-   pages, plus profiles that contain real prose.
-2. **Skip news-summary posts.** They are copyrighted by their original sources
-   (e.g. Khmer Times, Phnom Penh Post). The scraper skips `/km/news/` and any
-   page whose WordPress post type is a news article or that names a news
-   source. It also skips anything marked as third-party content.
-3. **Skip PDFs and reports.** Some use CC BY-NC-SA, which must not be mixed in.
-   Announcements, updates, blog posts, map pages and the `data.`, `learn.` and
-   `archive.` subdomains are also skipped.
-4. **Respect robots.txt.** The scraper checks it before running and before
-   every page. ODC currently returns 404, which the robots.txt standard treats
-   as "everything allowed". If robots.txt cannot be reached, the scraper stops.
-5. **Scrape slowly.** One request at a time, at least 2 seconds apart (3 by
-   default), with a User-Agent naming the project and retries with backoff
-   (10 s, 30 s, 90 s). The ODC server is slow and sometimes returns HTTP 500
-   after rendering a full page; those pages are kept only if the article is
-   present.
-
-Every released record must keep this credit line:
-
-> Contains content from Open Development Cambodia (opendevelopmentcambodia.net),
-> licensed under CC BY-SA 4.0. Text was split into sentences and annotated.
-
-ODC's terms also ask for the specific page title and link. Each record's
-`attribution` field holds that, for example
-`"ជីវៈចម្រុះ" (https://opendevelopmentcambodia.net/km/topics/biodiversity/) by
-Open Development Cambodia (ODC), licensed under CC BY-SA 4.0`. Because of
-ShareAlike, data derived from ODC text must also be released under CC BY-SA 4.0.
-
 ## Clean the text and split it into sentences
 
 `cleaner/clean_text.py` reads the raw article files and writes one sentence
@@ -233,7 +134,7 @@ python cleaner/clean_text.py --keep-zwsp
 ```
 
 Output: `data/processed/<name>_sentences.jsonl`, for example
-`data/processed/odc_km_sentences.jsonl`.
+`data/processed/voa_khmer_sentences.jsonl`.
 
 What it does:
 
@@ -265,13 +166,12 @@ and `attribution` (when present), and `changed: true`.
 
 Not done yet:
 
-- Splitting sentences into words. The zero-width spaces in ODC text mark word
-  boundaries, so use `--keep-zwsp` if you need them.
+- Splitting sentences into words. Zero-width spaces in the raw text can mark
+  word boundaries, so use `--keep-zwsp` if you need them.
 - The output still contains some lines that are not sentences (headings, date
   lines, "source:" captions) and some repeated sentences.
 - The subscript `ដ`/`ត` rule has not been checked against a reference yet.
   Review it before relying on the output.
-- The cleaner has only been run on the ODC data so far.
 
 Run the tests with `python -m unittest discover -s tests -t .`.
 

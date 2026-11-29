@@ -11,10 +11,6 @@ outputs/
 checkpoints/
 wandb/
 
-# Wikipedia dumps
-*.xml.bz2
-*.xml
-
 # --- Python ---
 __pycache__/
 *.py[cod]

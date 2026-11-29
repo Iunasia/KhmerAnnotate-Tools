@@ -90,7 +90,7 @@ class SplitSentencesTests(unittest.TestCase):
 class SentenceRecordTests(unittest.TestCase):
     RECORD = {
         "id": "42",
-        "source": "ODC",
+        "source": "sample",
         "url": "https://example.org/x",
         "title": "ចំណងជើង",
         "licence": "CC BY-SA 4.0",
@@ -100,8 +100,8 @@ class SentenceRecordTests(unittest.TestCase):
 
     def test_records(self):
         counts = Counter()
-        records = list(cleaner.sentence_records(self.RECORD, "odc_km", counts=counts))
-        self.assertEqual([r["id"] for r in records], ["odc_km-42-0001", "odc_km-42-0002"])
+        records = list(cleaner.sentence_records(self.RECORD, "sample", counts=counts))
+        self.assertEqual([r["id"] for r in records], ["sample-42-0001", "sample-42-0002"])
         self.assertEqual(records[0]["text"], "នេះជាប្រយោគទីមួយ។")
         self.assertEqual(records[1]["text"], "នេះជាប្រយោគទីពីរ។")
         self.assertEqual(records[0]["licence"], "CC BY-SA 4.0")
@@ -111,14 +111,14 @@ class SentenceRecordTests(unittest.TestCase):
 
     def test_cli_writes_one_sentence_per_line(self):
         with tempfile.TemporaryDirectory() as folder:
-            source = Path(folder) / "odc_km.jsonl"
+            source = Path(folder) / "sample.jsonl"
             source.write_text(
                 json.dumps(self.RECORD, ensure_ascii=False) + "\n\n", encoding="utf-8"
             )
             out_dir = Path(folder) / "out"
             code = cleaner.main(["--input", str(source), "--output-dir", str(out_dir)])
             self.assertEqual(code, 0)
-            lines = (out_dir / "odc_km_sentences.jsonl").read_text(encoding="utf-8").splitlines()
+            lines = (out_dir / "sample_sentences.jsonl").read_text(encoding="utf-8").splitlines()
             self.assertEqual(len(lines), 2)
             self.assertEqual(json.loads(lines[1])["sentence_index"], 2)
 

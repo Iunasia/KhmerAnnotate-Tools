@@ -22,6 +22,6 @@ SOFTWARE.
 
 -------------------------------------------------------------------------------
 NOTE: This license covers the source code in this repository only. It does NOT
-cover any text collected by the scrapers (VOA Khmer, RFA Khmer, Wikipedia) or
-anything stored under data/. That content belongs to its original publishers
-and is subject to their own terms.
+cover any text collected by the scraper (VOA Khmer) or anything stored under
+data/. That content belongs to its original publisher and is subject to its
+own terms.
