@@ -52,10 +52,19 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Optionally set a contact address used in collector user agents:
+Before you collect, set the team's contact address. The collector sends it
+in its user agent so that site owners can reach us. Without it, the
+placeholder `khmerannotate-research@example.com` is sent. Do not write a real
+address into the code; this repository is public.
 
-```text
-KHMERANNOTATE_CONTACT_EMAIL=your-team@example.com
+```powershell
+# Windows PowerShell (this session only)
+$env:KHMERANNOTATE_CONTACT_EMAIL = "your-team@example.com"
+```
+
+```bash
+# macOS / Linux
+export KHMERANNOTATE_CONTACT_EMAIL=your-team@example.com
 ```
 
 ## Get the shared raw data (team members)
@@ -69,6 +78,24 @@ pip install huggingface_hub
 hf auth login        # choose "Log in with your browser" and grant access to KhmerAnnotate
 hf download KhmerAnnotate/khmer-ner-raw --repo-type dataset --include "voa_khmer/*" --local-dir data/raw
 hf download KhmerAnnotate/khmer-ner-raw --repo-type dataset --include "processed/*" --local-dir data
+```
+
+### Data versions
+
+Each data version is tagged with the same name on Hugging Face and on GitHub
+(the code that made it).
+
+| Version | Change |
+|---|---|
+| `data-v1.1` (current) | Fixes 3 typos in the sentences file: a space after the subscript sign `្` that split a syllable in two. Same 484 articles and 10,476 sentences. |
+| `data-v1` | 484 articles, 10,476 sentences. |
+
+The commands above get the latest files. To get one fixed version, add
+`--revision` with its tag:
+
+```powershell
+hf download KhmerAnnotate/khmer-ner-raw --repo-type dataset --revision data-v1.1 --include "voa_khmer/*" --local-dir data/raw
+hf download KhmerAnnotate/khmer-ner-raw --repo-type dataset --revision data-v1.1 --include "processed/*" --local-dir data
 ```
 
 This puts the files where the scripts expect them:

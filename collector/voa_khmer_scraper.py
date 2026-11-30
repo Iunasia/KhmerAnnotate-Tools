@@ -43,7 +43,10 @@ from bs4 import BeautifulSoup
 BASE = "https://khmer.voanews.com"
 SITEMAP_INDEX = f"{BASE}/sitemap.xml"
 DEFAULT_OUT = Path("data/raw/voa_khmer/voa_khmer_v1.jsonl")
-CONTACT_EMAIL = os.getenv("KHMERANNOTATE_CONTACT_EMAIL", "bornsothearith@gmail.com")
+# Contact address sent in the User-Agent so site owners can reach us. Set the
+# real address in the KHMERANNOTATE_CONTACT_EMAIL environment variable; the
+# placeholder is used when it is not set.
+CONTACT_EMAIL = os.getenv("KHMERANNOTATE_CONTACT_EMAIL") or "khmerannotate-research@example.com"
 USER_AGENT = f"KhmerAnnotate-CADT-Capstone/1.0 (research; {CONTACT_EMAIL})"
 
 CATEGORY_PAGES = [

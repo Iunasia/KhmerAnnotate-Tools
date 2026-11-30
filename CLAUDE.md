@@ -102,6 +102,13 @@ Done:
   (3 cases); 3 sentences changed, still 10,476 sentences with the same ids,
   raw file unchanged. Hugging Face: processed file and card updated, tagged
   `data-v1.1`.
+- Collector contact address (2026-11-30): the User-Agent address comes from
+  `KHMERANNOTATE_CONTACT_EMAIL`; the default is the placeholder
+  `khmerannotate-research@example.com` (the repo is public, so never put a
+  real address in code). The old personal address is still in git history
+  (not rewritten, by decision).
+- README has a "Data versions" note (data-v1, data-v1.1) with
+  `--revision` download commands.
 - Empty planned folders (`baseline/`, `checker/`, `guidelines/`) hold a
   `.gitkeep` so they exist on GitHub.
 
