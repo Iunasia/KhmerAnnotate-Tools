@@ -67,9 +67,13 @@ Done:
   200-article file and the local Wikipedia data were moved to
   `../khmerannotate_archive/` (outside the repo, nothing deleted).
 - `huggingface_hub` installed in the venv.
+- Hugging Face dataset (2026-11-30): now holds only
+  `voa_khmer/voa_khmer_500.jsonl` and `processed/voa_khmer_500_sentences.jsonl`
+  with a new data card (old 200-article and Wikipedia files removed).
+- Empty planned folders (`baseline/`, `checker/`, `guidelines/`) hold a
+  `.gitkeep` so they exist on GitHub.
 
 Open:
-- Hugging Face dataset update to the 500-article set (pending approval).
 - Wire check looks only at the author, the start and the last 2 paragraphs;
   agencies named in the middle of the text are not checked.
 - 2010, 2011, 2013 and 2025 have few articles (7, 11, 3, 8).
