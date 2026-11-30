@@ -192,8 +192,9 @@ What it does:
 4. Fixes Khmer vowel encoding: a vowel typed as two parts (`េ` + `ី` for
    `ើ`, `េ` + `ា` for `ោ`) becomes the single correct character, and
    deprecated characters are replaced.
-5. Fixes Khmer typing order: the marks of each syllable are put in the
-   standard order (subscripts, register shifter, vowel, final signs), and a
+5. Fixes Khmer typing order: a space right after the subscript sign `្` is
+   removed (it splits one syllable in two), and the marks of each syllable
+   are put in the standard order (subscripts, register shifter, vowel, final signs), and a
    mark typed twice in a row is kept once. Subscript `ដ` and subscript `ត`
    look identical, so they are stored as `្ត`, except after `ណ` (`ណ្ដ`).
    After this, words that look the same are stored the same way.

@@ -62,6 +62,20 @@ class NormaliseKhmerTests(unittest.TestCase):
         self.assertEqual(cleaner.clean_text("\u17a3 \u17a4 \u1780\u17b4\u17b5"), "\u17a2 \u17a2\u17b6 \u1780")
         self.assertEqual(cleaner.clean_text("\u1780\u17c1\u17c1"), "\u1780\u17c1\u17c1")
 
+    def test_space_after_coeng_removed(self):
+        counts = Counter()
+        # ចន្ទ typed as ចន + coeng + space + ទ; also with a ZWSP or two spaces.
+        raw = "ចន្ ទ មន្\u200bត្  រី"
+        self.assertEqual(
+            cleaner.clean_text(raw, counts=counts),
+            "ចន្ទ មន្ត្រី",
+        )
+        self.assertEqual(counts["space-after-coeng"], 2)
+
+    def test_space_after_coeng_removed_with_keep_zwsp(self):
+        raw = "ចន្\u200bទ"
+        self.assertEqual(cleaner.clean_text(raw, keep_zwsp=True), "ចន្ទ")
+
     def test_subscript_da_ta(self):
         self.assertEqual(cleaner.clean_text("\u179f\u17d2\u178a\u17b8"), "\u179f\u17d2\u178f\u17b8")
         self.assertEqual(cleaner.clean_text("\u1781\u178e\u17d2\u178f"), "\u1781\u178e\u17d2\u178a")

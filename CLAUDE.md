@@ -65,7 +65,8 @@ Done:
 - `collector/check_wire_credits.py` (read-only): 0 of the 484 articles in
   `voa_khmer_v1.jsonl` fail the wire check.
 - `cleaner/clean_text.py`: removes hidden characters (incl. U+200D),
-  normalises spaces, fixes Khmer typing order and vowel encoding, removes
+  normalises spaces, removes a space or ZWSP right after coeng (្),
+  fixes Khmer typing order and vowel encoding, removes
   repeated marks, stores subscript ដ/ត one way (`្ត`, except `្ដ` after
   `ណ`); removes VOA boilerplate (call-in advert, media placeholder, "listen
   to…៖" notices, translator credits, bracketed byline, reporter intro and
@@ -81,7 +82,7 @@ Done:
   (gitignored) with list g (30 random sentences from 2010-2013 and 30 from
   2020-2025, seed 42).
 - Tests: `tests/test_collectors.py` (VOA), `tests/test_cleaner.py`
-  (91 tests pass).
+  (93 tests pass).
 - v1 data (2026-11-30): `data/raw/voa_khmer/voa_khmer_v1.jsonl` (484 Khmer
   articles, 2010-2025, 33 sections, top-up run with seed 43; renamed from
   `voa_khmer_500.jsonl`) and `data/processed/voa_khmer_v1_sentences.jsonl`
@@ -97,6 +98,10 @@ Done:
   `processed/voa_khmer_v1_sentences.jsonl` (10,476 sentences) with a data
   card; commit `dfdeba89`, tagged `data-v1`. The code for this data is
   tagged `data-v1` on GitHub.
+- data-v1.1 (2026-11-30): the cleaner removes a space right after coeng
+  (3 cases); 3 sentences changed, still 10,476 sentences with the same ids,
+  raw file unchanged. Hugging Face: processed file and card updated, tagged
+  `data-v1.1`.
 - Empty planned folders (`baseline/`, `checker/`, `guidelines/`) hold a
   `.gitkeep` so they exist on GitHub.
 

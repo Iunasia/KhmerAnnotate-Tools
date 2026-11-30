@@ -15,9 +15,10 @@ Cleaning steps:
 4. Fix Khmer vowel encoding: a vowel typed as two parts (េ + ី for ើ,
    េ + ា for ោ) becomes the single correct character, and deprecated
    characters are replaced.
-5. Fix Khmer typing order: the marks of each syllable are put in the standard
-   order (subscripts, register shifter, vowel, final signs), so words that
-   look the same are stored the same way.
+5. Fix Khmer typing order: a space right after the subscript sign (្) is
+   removed, and the marks of each syllable are put in the standard order
+   (subscripts, register shifter, vowel, final signs), so words that look
+   the same are stored the same way.
 6. Remove VOA boilerplate: the call-in advert (phone, Facebook page and
    e-mail), "No media source currently available", audio notices ("listen
    to ...៖"), translator credits ("ប្រែសម្រួលដោយ ..."), reporter sign-offs
@@ -91,6 +92,7 @@ _MARK = "\u17b6-\u17d1\u17dd"  # dependent vowels and signs
 # One syllable: a base character followed by subscripts, marks and joiners.
 _CLUSTER_RE = re.compile(f"[{_BASE}](?:{COENG}[{_BASE}]|[{_MARK}{JOINERS}])+")
 _UNIT_RE = re.compile(f"{COENG}.|.", re.S)
+_SPACE_AFTER_COENG_RE = re.compile(f"{COENG}[ {ZWSP}]+")
 # Two-part vowels (after ordering, េ comes first; a below-vowel may sit between).
 _SPLIT_VOWELS = (
     (re.compile("\u17c1([\u17bb-\u17bd]?)\u17b8"), "\u17be\\1"),  # េ + ី -> ើ
@@ -366,6 +368,11 @@ def clean_text(text: str, keep_zwsp: bool = False, counts: Counter | None = None
         if counts is not None:
             counts[ZWSP] += text.count(ZWSP)
         text = text.replace(ZWSP, "")
+    # A space (or ZWSP) right after the subscript sign splits one syllable in
+    # two; the subscript belongs to the next consonant.
+    text, number = _SPACE_AFTER_COENG_RE.subn(COENG, text)
+    if counts is not None and number:
+        counts["space-after-coeng"] += number
     text = normalise_khmer(text, counts)
     # Run until stable: removing one stray joiner can expose another.
     while _STRAY_JOINER_RE.search(text):
@@ -519,7 +526,7 @@ def describe(counts: Counter) -> str:
     fixes = [
         f"{key} x{counts[key]}"
         for key in ("typing-order", "vowel-encoding", "subscript-da-ta",
-                    "repeated-mark", "deprecated-character")
+                    "repeated-mark", "deprecated-character", "space-after-coeng")
         if counts[key]
     ]
     if fixes:
