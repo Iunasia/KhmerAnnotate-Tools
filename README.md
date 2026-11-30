@@ -15,7 +15,7 @@ raw text      Unicode      label       QA and     XLM-R NER
 
 | Folder | Purpose | Status |
 |---|---|---|
-| `collector/` | Collect Khmer news text from VOA Khmer | Ready (200 raw articles collected) |
+| `collector/` | Collect Khmer news text from VOA Khmer | Ready (500 raw articles collected) |
 | `cleaner/` | Clean hidden characters, fix Khmer typing order and vowel encoding, split sentences | In progress (word splitting not done yet) |
 | `guidelines/` | Khmer annotation rulebook | Planned |
 | `checker/` | Flag annotation mistakes and measure agreement | Planned |
@@ -68,18 +68,21 @@ Ask the project lead for an invite to the `KhmerAnnotate` organisation, then:
 pip install huggingface_hub
 hf auth login        # choose "Log in with your browser" and grant access to KhmerAnnotate
 hf download KhmerAnnotate/khmer-ner-raw --repo-type dataset --include "voa_khmer/*" --local-dir data/raw
+hf download KhmerAnnotate/khmer-ner-raw --repo-type dataset --include "processed/*" --local-dir data
 ```
 
 This puts the files where the scripts expect them:
 
-| File | Articles |
+| File | Contents |
 |---|---|
-| `data/raw/voa_khmer/voa_khmer.jsonl` | 200 VOA Khmer news articles (Jan–Mar 2025) |
+| `data/raw/voa_khmer/voa_khmer_500.jsonl` | 500 VOA Khmer news articles (2010–2025) |
+| `data/processed/voa_khmer_500_sentences.jsonl` | The same articles cleaned and split into 11,263 sentences |
 
 To upload new or updated files (needs write access):
 
 ```powershell
-hf upload KhmerAnnotate/khmer-ner-raw data/raw . --repo-type dataset --include "*.jsonl"
+hf upload KhmerAnnotate/khmer-ner-raw data/raw/voa_khmer voa_khmer --repo-type dataset --include "*.jsonl"
+hf upload KhmerAnnotate/khmer-ner-raw data/processed processed --repo-type dataset --include "*.jsonl"
 ```
 
 **MSYS2 Python note:** `pip install huggingface_hub` fails there because its
@@ -117,7 +120,7 @@ python collector/voa_khmer_scraper.py --source sitemap --max 500 --delay 3
 python collector/voa_khmer_scraper.py --overwrite --max 50
 ```
 
-Output: `data/raw/voa_khmer/voa_khmer.jsonl` (change it with `--out`).
+Output: `data/raw/voa_khmer/voa_khmer_500.jsonl` (change it with `--out`).
 
 ### Spread articles across years and sections
 
@@ -136,7 +139,6 @@ order set by `--seed`. These limits decide what is saved:
 ```powershell
 python collector/voa_khmer_scraper.py --spread --max 500 --min-year 2010 `
   --max-per-year 40 --max-per-section 80 --seed 42 `
-  --exclude data/raw/voa_khmer/voa_khmer.jsonl `
   --out data/raw/voa_khmer/voa_khmer_500.jsonl
 ```
 
@@ -149,7 +151,7 @@ To list saved articles that the wire check would now skip (nothing is
 changed):
 
 ```powershell
-python collector/check_wire_credits.py data/raw/voa_khmer/voa_khmer.jsonl
+python collector/check_wire_credits.py data/raw/voa_khmer/voa_khmer_500.jsonl
 ```
 
 VOA-produced text is public domain, but third-party wire material is not. The
@@ -166,14 +168,14 @@ per line, ready for annotation.
 python cleaner/clean_text.py
 
 # Clean one file
-python cleaner/clean_text.py --input data/raw/voa_khmer/voa_khmer.jsonl
+python cleaner/clean_text.py --input data/raw/voa_khmer/voa_khmer_500.jsonl
 
 # Keep zero-width spaces as word-boundary hints
 python cleaner/clean_text.py --keep-zwsp
 ```
 
 Output: `data/processed/<name>_sentences.jsonl`, for example
-`data/processed/voa_khmer_sentences.jsonl`.
+`data/processed/voa_khmer_500_sentences.jsonl`.
 
 What it does:
 

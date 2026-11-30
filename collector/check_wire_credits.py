@@ -6,7 +6,7 @@ last paragraphs. Nothing is changed or deleted.
 
 Example (run from the repository root):
 
-    python collector/check_wire_credits.py data/raw/voa_khmer/voa_khmer.jsonl
+    python collector/check_wire_credits.py data/raw/voa_khmer/voa_khmer_500.jsonl
 """
 
 from __future__ import annotations

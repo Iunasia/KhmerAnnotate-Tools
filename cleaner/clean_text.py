@@ -22,7 +22,7 @@ Cleaning steps:
 Examples (run from the repository root):
 
     python cleaner/clean_text.py
-    python cleaner/clean_text.py --input data/raw/voa_khmer/voa_khmer.jsonl
+    python cleaner/clean_text.py --input data/raw/voa_khmer/voa_khmer_500.jsonl
     python cleaner/clean_text.py --keep-zwsp --min-khmer 20
 """
 

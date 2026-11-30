@@ -15,7 +15,6 @@ Examples (run from the repository root):
     python collector/voa_khmer_scraper.py --source sitemap --max 500
     python collector/voa_khmer_scraper.py --spread --max 500 --min-year 2010 \\
         --max-per-year 40 --max-per-section 80 --seed 42 \\
-        --exclude data/raw/voa_khmer/voa_khmer.jsonl \\
         --out data/raw/voa_khmer/voa_khmer_500.jsonl
     python collector/voa_khmer_scraper.py --overwrite --max 20
 """
@@ -43,7 +42,7 @@ from bs4 import BeautifulSoup
 
 BASE = "https://khmer.voanews.com"
 SITEMAP_INDEX = f"{BASE}/sitemap.xml"
-DEFAULT_OUT = Path("data/raw/voa_khmer/voa_khmer.jsonl")
+DEFAULT_OUT = Path("data/raw/voa_khmer/voa_khmer_500.jsonl")
 CONTACT_EMAIL = os.getenv("KHMERANNOTATE_CONTACT_EMAIL", "bornsothearith@gmail.com")
 USER_AGENT = f"KhmerAnnotate-CADT-Capstone/1.0 (research; {CONTACT_EMAIL})"
 
