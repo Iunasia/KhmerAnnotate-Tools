@@ -216,6 +216,48 @@ Not done yet:
 
 Run the tests with `python -m unittest discover -s tests -t .`.
 
+## How the v1 data was made
+
+These are the exact steps behind `voa_khmer_500.jsonl` (500 articles) and
+`voa_khmer_500_sentences.jsonl` (11,263 sentences). Run them from the
+repository root. The old 200-article file `voa_khmer.jsonl` is used only as
+an `--exclude` list; it now lives in `../khmerannotate_archive/`.
+
+```powershell
+$env:PYTHONIOENCODING = "utf-8"
+$old = "../khmerannotate_archive/data/raw/voa_khmer/voa_khmer.jsonl"
+
+# 1. First run: 500 articles (seed 42)
+.venv\Scripts\python.exe collector/voa_khmer_scraper.py --spread --max 500 --min-year 2010 `
+  --max-per-year 40 --max-per-section 80 --seed 42 `
+  --exclude $old --out data/raw/voa_khmer/voa_khmer_500.jsonl
+
+# 2. Top-up: 82 more articles (seed 43, favour economy stories)
+.venv\Scripts\python.exe collector/voa_khmer_scraper.py --spread --favour-economy --max 82 `
+  --min-year 2010 --max-per-year 40 --max-per-section 80 --seed 43 `
+  --exclude $old --out data/raw/voa_khmer/voa_khmer_500.jsonl
+
+# 3. Move non-Khmer articles out; keep at most 500 (582 -> 500)
+.venv\Scripts\python.exe collector/finalise_raw.py data/raw/voa_khmer/voa_khmer_500.jsonl `
+  --removed ../khmerannotate_archive/data/raw/voa_khmer/voa_khmer_500_non_khmer.jsonl `
+  --keep 500 --seed 42
+
+# 4. Clean and split into sentences
+.venv\Scripts\python.exe cleaner/clean_text.py --input data/raw/voa_khmer/voa_khmer_500.jsonl
+```
+
+Notes:
+
+- Step 1 ran before the scraper had its Khmer-only check, so it saved 80
+  articles from "VOA Khmer in English" and 2 that are under 50% Khmer. The
+  scraper now skips these, so a new run of steps 1-2 saves only Khmer
+  articles and step 3 has nothing to move (it is kept as a safety check).
+- `finalise_raw.py` never deletes: moved articles are appended to the
+  `--removed` file. If more than `--keep` Khmer articles remain, it picks
+  them at random with `--seed` and keeps their original order.
+- A new run depends on the VOA website staying the same. The files on
+  Hugging Face are the reference copy.
+
 ## JSONL format
 
 Each line is one UTF-8 JSON object. Core fields are:

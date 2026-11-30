@@ -52,6 +52,10 @@ Done:
   mostly filed under Cambodia/International/America. 3,177 of 71,916 archive
   URLs have an economy word in the slug; about 24 of 26 such sample articles
   were real economy/business stories.
+- `collector/finalise_raw.py`: moves articles that fail the Khmer-only check
+  to a `--removed` file (appends, never deletes) and caps the count with
+  `--keep`/`--seed`. The exact commands behind the v1 data are in README
+  "How the v1 data was made".
 - `collector/check_wire_credits.py` (read-only): 0 of the 500 articles in
   `voa_khmer_500.jsonl` fail the wire check.
 - `cleaner/clean_text.py`: removes hidden characters, normalises spaces,
