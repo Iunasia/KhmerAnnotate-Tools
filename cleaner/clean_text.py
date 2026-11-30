@@ -19,15 +19,22 @@ Cleaning steps:
    order (subscripts, register shifter, vowel, final signs), so words that
    look the same are stored the same way.
 6. Remove VOA boilerplate: the call-in advert (phone, Facebook page and
-   e-mail) and translator credits ("ប្រែសម្រួលដោយ ...").
+   e-mail), "No media source currently available", audio notices ("listen
+   to ...៖"), translator credits ("ប្រែសម្រួលដោយ ..."), reporter sign-offs
+   at the end of an article and "I <name> report as follows:".
 7. Join a line that does not end with ។ ៕ ៚ ? or ! to the next line, so a
    sentence broken over two lines (or "he said:" before a quote) stays whole.
-8. Split paragraphs into sentences at ។ ៕ ៚ ? and !.
+   Short headings are left alone, except in hard-wrapped articles.
+8. Split paragraphs into sentences at ។ ៕ ៚ ? and !, but not at ? or !
+   inside a «» quote.
+9. Drop pieces with fewer than 10 Khmer characters, and pieces that do not
+   end with ។ ៕ ៚ ? or ! (headings, captions, gallery links), so every
+   output line is a sentence.
 
 Examples (run from the repository root):
 
     python cleaner/clean_text.py
-    python cleaner/clean_text.py --input data/raw/voa_khmer/voa_khmer_500.jsonl
+    python cleaner/clean_text.py --input data/raw/voa_khmer/voa_khmer_v1.jsonl
     python cleaner/clean_text.py --keep-zwsp --min-khmer 20
 """
 
@@ -159,11 +166,6 @@ def normalise_khmer(text: str, counts: Counter | None = None) -> str:
 
 _END = "។៕៚?!"
 _CLOSERS = "”\"’'»)\\]"
-# A sentence is text up to and including its end marks and any closing quote
-# or bracket. "។ល។" (the Khmer "etc.") is not treated as a sentence end.
-_SENTENCE_RE = re.compile(
-    f"(?:។ល។|[^{_END}])+(?:[{_END}]+[{_CLOSERS}]*)?|[{_END}]+[{_CLOSERS}]*"
-)
 
 
 # VOA call-in advert ("ways to take part: phone 012 51 51 94, Facebook ...,
@@ -179,30 +181,88 @@ _CREDIT_RE = re.compile(f"(?:^|(?<=[{_END}{_CLOSERS}])) *ប្រែសម្�
 
 # Text shown by VOA's video player when a clip is missing.
 _MEDIA_PLACEHOLDER_RE = re.compile(r"\s*no media source currently available\s*", re.IGNORECASE)
+# Audio notices: "(please) listen to the full Hello VOA programme of <date>:",
+# "please listen to this expert's explanation as follows:". A whole line that
+# starts with "listen" and ends with ៖.
+_LISTEN_RE = re.compile("(?:សូម)?ស្តាប់.*៖")
+# Reporter sign-off lines that stand alone at the end of an article: "from
+# <city>", "I <name> VOA", "audio", "ស.រ.អា." (VOA's Khmer initials; inside a
+# sentence the same letters mean "U.S.A." and are kept) and "<name> reported
+# additionally" / "additional reporting by <name>".
+_SIGN_OFF_RE = re.compile(
+    "ពីទីក្រុង ?[^ ]{1,30}"
+    "|ខ្ញុំ .{1,40}(?:VOA|វីអូអេ)"
+    "|ស(?:ំឡ|ម្ល)េង"
+    r"|ស\.រ\.អា\.?[។៕]?"
+    "|(?:.{1,40} )?រាយការណ៍បន្ថែម(?:ដោយ.{1,60})?[។៕]?"
+)
+# Bracketed byline "(<reporter>, Hello VOA, <city>, <date>)" at the end of a
+# line, alone or right after a sentence end. "(VOA)" inside a sentence has
+# no comma and is kept.
+_BYLINE_RE = re.compile(
+    f"(?:^|(?<=[{_END}{_CLOSERS}])) *"
+    r"\((?=[^()]*,)(?=[^()]*(?:VOA|វីអូអេ))[^()]{3,120}\)$"
+)
+COLON = "៖"  # ៖, "as follows" / "said:"
 
 
 def remove_boilerplate(text: str, counts: Counter | None = None) -> str:
-    """Drop VOA's call-in advert lines, media placeholders and translator credits."""
+    """Drop VOA boilerplate lines.
+
+    Removed: the call-in advert, media placeholders, audio notices
+    ("listen to ...៖"), translator credits, bracketed bylines, reporter
+    sign-offs at the end of an article, and a last line that ends with ៖ (it
+    introduced audio or video that is not in the text).
+    """
+
+    def count(key: str, number: int = 1) -> None:
+        if counts is not None:
+            counts[key] += number
+
     lines = []
     for line in text.split("\n"):
         if _ADVERT_RE.search(line):
-            if counts is not None:
-                counts["advert"] += 1
+            count("advert")
             continue
         if _MEDIA_PLACEHOLDER_RE.fullmatch(line):
-            if counts is not None:
-                counts["media-placeholder"] += 1
+            count("media-placeholder")
+            continue
+        if _LISTEN_RE.fullmatch(line):
+            count("listen-notice")
             continue
         line, number = _CREDIT_RE.subn("", line)
-        if counts is not None:
-            counts["translator-credit"] += number
+        count("translator-credit", number)
+        line, number = _BYLINE_RE.subn("", line)
+        count("byline", number)
         line = line.strip()
         if line:
             lines.append(line)
+    while lines:
+        if _SIGN_OFF_RE.fullmatch(lines[-1]):
+            count("sign-off")
+            lines.pop()
+        elif lines[-1].endswith(COLON):
+            # Drop only the last sentence ("... as follows:"); the sentences
+            # before it in the same paragraph are kept.
+            count("final-colon-line")
+            kept = split_sentences(lines.pop())[:-1]
+            if kept:
+                lines.append(" ".join(kept))
+        else:
+            break
     return "\n".join(lines)
 
 
-COLON = "៖"  # ៖, "as follows" / "said:"
+# "I <name> report as follows:" at the start of a paragraph (after joining).
+_REPORTER_INTRO_RE = re.compile("^ខ្ញុំ [^។៖\n]{1,40}រាយការណ៍(?:ជូន)?(?:ដូចតទៅ)?៖ *", re.MULTILINE)
+
+
+def remove_reporter_intro(text: str, counts: Counter | None = None) -> str:
+    """Drop "I <name> report as follows:" at the start of a paragraph."""
+    text, number = _REPORTER_INTRO_RE.subn("", text)
+    if counts is not None:
+        counts["reporter-intro"] += number
+    return text
 
 
 def _ends_sentence(text: str) -> bool:
@@ -228,6 +288,10 @@ def join_lines(
       a new paragraph (it is the first line, or the line before it was not
       joined to it). Such lines are usually headings or captions.
 
+    If more than half of the lines do not end a sentence, the article is
+    hard-wrapped (broken at a fixed width): then every such line is joined
+    and the two rules above are off.
+
     Joins are counted as ``joined-colon`` (line ends with ៖), ``joined-long``
     (line has at least ``heading_khmer`` Khmer characters) or
     ``joined-short``.
@@ -237,9 +301,13 @@ def join_lines(
         if counts is not None:
             counts[key] += 1
 
+    lines = text.split("\n")
+    hard_wrapped = len(lines) > 1 and sum(not _ends_sentence(x) for x in lines) > len(lines) / 2
+    if hard_wrapped:
+        count("hard-wrapped-article")
     chunks: list[str] = []
     last = ""  # the last line added to the current chunk
-    for line in text.split("\n"):
+    for line in lines:
         if not chunks:
             chunks.append(line)
             last = line
@@ -247,7 +315,7 @@ def join_lines(
         current = chunks[-1]
         starts_paragraph = current == last  # nothing was joined to it yet
         join = not _ends_sentence(last)
-        if join and not last.endswith(COLON):
+        if join and not hard_wrapped and not last.endswith(COLON):
             if khmer_chars(current) < min_khmer:
                 join = False
                 count("kept-short-line")
@@ -308,20 +376,58 @@ def clean_text(text: str, keep_zwsp: bool = False, counts: Counter | None = None
     return text.strip(f" \n{ZWSP}")
 
 
+_OPEN_QUOTE, _CLOSE_QUOTE = "«", "»"
+_ETC = "។ល។"  # Khmer "etc.", not a sentence end
+
+
 def split_sentences(text: str) -> list[str]:
-    """Split cleaned text into sentences. Each line is split separately."""
-    sentences = []
+    """Split cleaned text into sentences. Each line is split separately.
+
+    A sentence ends after a run of ។ ៕ ៚ ? ! and any closing quotes or
+    brackets after it. ? and ! do not end a sentence while a « quote is still
+    open: the sentence goes on to the closing » and ends at the next end mark
+    (for example "»។") or at the end of the line.
+    """
+    closers = set(_CLOSERS.replace("\\", ""))
+    sentences: list[str] = []
+
+    def add(piece: str) -> None:
+        piece = piece.strip(f" {ZWSP}")
+        if not piece:
+            return
+        # End marks on their own (e.g. after a space) belong to the
+        # previous sentence.
+        if sentences and not piece.strip(_END + _CLOSERS + " "):
+            sentences[-1] += piece
+        else:
+            sentences.append(piece)
+
     for line in text.split("\n"):
-        for match in _SENTENCE_RE.finditer(line):
-            sentence = match.group().strip(f" {ZWSP}")
-            if not sentence:
+        start = i = depth = 0
+        while i < len(line):
+            char = line[i]
+            if char == _OPEN_QUOTE:
+                depth += 1
+            elif char == _CLOSE_QUOTE:
+                depth = max(0, depth - 1)
+            if char not in _END:
+                i += 1
                 continue
-            # End marks on their own (e.g. after a space) belong to the
-            # previous sentence.
-            if sentences and not sentence.strip(_END + _CLOSERS + " "):
-                sentences[-1] += sentence
-            else:
-                sentences.append(sentence)
+            if line.startswith(_ETC, i):
+                i += len(_ETC)
+                continue
+            if char in "?!" and depth:
+                i += 1
+                continue
+            while i < len(line) and line[i] in _END:
+                i += 1
+            while i < len(line) and line[i] in closers:
+                if line[i] == _CLOSE_QUOTE:
+                    depth = max(0, depth - 1)
+                i += 1
+            add(line[start:i])
+            start = i
+        add(line[start:])
     return sentences
 
 
@@ -340,11 +446,18 @@ def sentence_records(
     doc_id = str(record.get("id") or record.get("url") or "")
     text = clean_text(record.get("text") or "", keep_zwsp, counts)
     text = join_lines(remove_boilerplate(text, counts), counts, min_khmer)
+    text = remove_reporter_intro(text, counts)
     index = 0
     for sentence in split_sentences(text):
         if khmer_chars(sentence) < min_khmer:
             if counts is not None:
                 counts["short-sentence"] += 1
+            continue
+        # Every output line must be a sentence: headings, captions and
+        # gallery links have no end mark and are dropped.
+        if not _ends_sentence(sentence):
+            if counts is not None:
+                counts["no-end-mark"] += 1
             continue
         index += 1
         out = {
@@ -394,6 +507,8 @@ def describe(counts: Counter) -> str:
     parts = [f"{counts['articles']} articles -> {counts['sentences']} sentences"]
     if counts["short-sentence"]:
         parts.append(f"{counts['short-sentence']} short sentences dropped")
+    if counts["no-end-mark"]:
+        parts.append(f"{counts['no-end-mark']} lines without an end mark dropped (headings, captions)")
     removed = [
         f"U+{ord(key):04X} x{value}"
         for key, value in counts.most_common()
@@ -411,8 +526,10 @@ def describe(counts: Counter) -> str:
         parts.append("Khmer fixes: " + ", ".join(fixes))
     lines = [
         f"{key} x{counts[key]}"
-        for key in ("advert", "media-placeholder", "translator-credit", "joined-colon",
-                    "joined-long", "joined-short", "kept-heading", "kept-short-line")
+        for key in ("advert", "media-placeholder", "listen-notice", "translator-credit",
+                    "byline", "sign-off", "final-colon-line", "reporter-intro", "hard-wrapped-article",
+                    "joined-colon", "joined-long", "joined-short", "kept-heading",
+                    "kept-short-line")
         if counts[key]
     ]
     if lines:

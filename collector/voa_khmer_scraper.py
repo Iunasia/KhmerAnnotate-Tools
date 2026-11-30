@@ -15,7 +15,7 @@ Examples (run from the repository root):
     python collector/voa_khmer_scraper.py --source sitemap --max 500
     python collector/voa_khmer_scraper.py --spread --max 500 --min-year 2010 \\
         --max-per-year 40 --max-per-section 80 --seed 42 \\
-        --out data/raw/voa_khmer/voa_khmer_500.jsonl
+        --out data/raw/voa_khmer/voa_khmer_v1.jsonl
     python collector/voa_khmer_scraper.py --overwrite --max 20
 """
 
@@ -42,7 +42,7 @@ from bs4 import BeautifulSoup
 
 BASE = "https://khmer.voanews.com"
 SITEMAP_INDEX = f"{BASE}/sitemap.xml"
-DEFAULT_OUT = Path("data/raw/voa_khmer/voa_khmer_500.jsonl")
+DEFAULT_OUT = Path("data/raw/voa_khmer/voa_khmer_v1.jsonl")
 CONTACT_EMAIL = os.getenv("KHMERANNOTATE_CONTACT_EMAIL", "bornsothearith@gmail.com")
 USER_AGENT = f"KhmerAnnotate-CADT-Capstone/1.0 (research; {CONTACT_EMAIL})"
 
@@ -79,12 +79,22 @@ WIRE_CREDIT_RE = re.compile(
 )
 WIRE_TAIL_PARAGRAPHS = 2
 WIRE_TAIL_CHARS = 600
+# An agency cited as a source anywhere in the text: "(news) agency AP",
+# "according to AP", "told AP" before the name, or "... reported" /
+# "... obtained" right after it. A bare mention of the name is not enough.
+_CITE_BEFORE = "ទីភ្នាក់ងារ|សារព័ត៌មាន|សារពត៌មាន|យោងតាម|បើតាម|ប្រាប់"
+_CITE_AFTER = "រាយការណ៍|ទទួលបាន|ឱ្យដឹង|ឲ្យដឹង"
+WIRE_SOURCE_RE = re.compile(
+    f"(?:{_CITE_BEFORE})[^។\n]{{0,40}}?(?:{WIRE_CREDIT_RE.pattern})"
+    f"|(?:{WIRE_CREDIT_RE.pattern})[^។\n]{{0,20}}?(?:{_CITE_AFTER})",
+    re.IGNORECASE,
+)
 
 # Sections whose articles are not in Khmer.
 EXCLUDED_SECTIONS = {"VOA Khmer in English"}
 MIN_KHMER_SHARE = 0.5
 _KHMER_CHAR_RE = re.compile(r"[ក-៿᧠-᧿]")
-_IGNORED_FOR_SHARE_RE = re.compile(r"[\s​-‍﻿]")
+_IGNORED_FOR_SHARE_RE = re.compile(r"[\s\u200b-\u200d\ufeff]")
 
 
 def khmer_share(text: str) -> float:
@@ -462,8 +472,10 @@ def _meta_content(soup: BeautifulSoup, *names: str) -> str:
 def wire_reason(author: str, paragraphs: list[str]) -> str:
     """Return why an article looks like wire-service content, or "" if not.
 
-    Checks the author and the start of the text (wire story) and the last
-    paragraphs (credit line such as "some information from AP and Reuters").
+    Checks the author and the start of the text (wire story), the last
+    paragraphs (credit line such as "some information from AP and Reuters")
+    and the whole text (an agency cited as a source, such as "according to
+    the AP report" or "Reuters reported").
     """
     text = "\n".join(paragraphs)
     head = f"{author}\n{text[:1000]}".casefold()
@@ -472,6 +484,8 @@ def wire_reason(author: str, paragraphs: list[str]) -> str:
     tail = "\n".join(paragraphs[-WIRE_TAIL_PARAGRAPHS:])[-WIRE_TAIL_CHARS:]
     if WIRE_CREDIT_RE.search(tail):
         return "possible AP/Reuters/AFP wire content (credit at end)"
+    if WIRE_SOURCE_RE.search(text.replace("\u200b", "")):
+        return "possible AP/Reuters/AFP wire content (cited as a source)"
     return ""
 
 
@@ -492,9 +506,9 @@ def _article_section(soup: BeautifulSoup) -> str:
                 if isinstance(section, list):
                     section = next((s for s in section if isinstance(s, str) and s.strip()), "")
                 if isinstance(section, str) and section.strip():
-                    return section.replace("​", "").strip()
+                    return section.replace("\u200b", "").strip()
                 stack.extend(v for v in item.values() if isinstance(v, (list, dict)))
-    return _meta_content(soup, "article:section").replace("​", "").strip()
+    return _meta_content(soup, "article:section").replace("\u200b", "").strip()
 
 
 def extract_article(html: bytes | str, url: str) -> tuple[dict | None, str]:

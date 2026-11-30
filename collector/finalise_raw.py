@@ -1,15 +1,16 @@
-"""Finalise a raw VOA file: move out non-Khmer articles and cap the count.
+"""Finalise a raw VOA file: move out non-Khmer and wire articles, cap the count.
 
 Uses the scraper's Khmer-only check (the "VOA Khmer in English" section, or
-less than 50% Khmer characters). Articles that fail it are moved to the
---removed file. If more than --keep articles remain, --keep of them are picked
+less than 50% Khmer characters) and its wire check (AP/AFP/Reuters story,
+credit line, or agency cited as a source). Articles that fail either are
+moved to the --removed file. If more than --keep articles remain, --keep of them are picked
 at random with --seed and the rest are moved too. Kept articles stay in their
 original order. Nothing is deleted: moved lines are appended to --removed.
 
 Example (run from the repository root):
 
-    python collector/finalise_raw.py data/raw/voa_khmer/voa_khmer_500.jsonl \\
-        --removed ../khmerannotate_archive/data/raw/voa_khmer/voa_khmer_500_non_khmer.jsonl \\
+    python collector/finalise_raw.py data/raw/voa_khmer/voa_khmer_v1.jsonl \\
+        --removed ../khmerannotate_archive/data/raw/voa_khmer/voa_khmer_removed.jsonl \\
         --keep 500 --seed 42
 """
 
@@ -33,10 +34,14 @@ def split_lines(lines: list[str], keep: int | None, seed: int) -> tuple[list[str
     reasons: Counter = Counter()
     for line in lines:
         record = json.loads(line)
-        reason = voa.non_khmer_reason(record.get("section") or "", record.get("text") or "")
+        text = record.get("text") or ""
+        reason = voa.non_khmer_reason(record.get("section") or "", text).split(" (")[0]
+        if not reason:
+            paragraphs = record.get("paragraphs") or text.split("\n")
+            reason = voa.wire_reason(record.get("author") or "", paragraphs)
         if reason:
             removed.append(line)
-            reasons[reason.split(" (")[0]] += 1
+            reasons[reason] += 1
         else:
             khmer.append(line)
     if keep is not None and len(khmer) > keep:

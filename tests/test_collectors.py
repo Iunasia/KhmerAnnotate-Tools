@@ -85,7 +85,7 @@ class VoaSectionAndWireTests(unittest.TestCase):
 
     def test_section_in_graph_list_and_zwsp_removed(self):
         ld = json.dumps({"@graph": [{"@type": "WebPage"},
-                                    {"articleSection": ["Asia​News"]}]})
+                                    {"articleSection": ["Asia\u200bNews"]}]})
         record, _ = voa.extract_article(voa_page([KHMER_TEXT], ld), URL)
         self.assertEqual(record["section"], "AsiaNews")
 
@@ -104,6 +104,20 @@ class VoaSectionAndWireTests(unittest.TestCase):
             record, reason = voa.extract_article(voa_page(paragraphs), URL)
             self.assertIsNone(record, credit)
             self.assertIn("credit at end", reason)
+
+    def test_agency_cited_as_source_in_middle_is_skipped(self):
+        for citation in (
+            "នេះបើយោងតាមសេចក្ដីរាយការណ៍របស់ទីភ្នាក់ងារព័ត៌មាន AP។",
+            "ដោយឡែក ទីភ្នាក់ងារព័ត៌មាន Reuters បានរាយការណ៍ថា លោកនឹងមក។",
+            "លោកបានប្រាប់សារព័ត៌មាន The Associated Press ថា «ល្អ»។",
+            "នេះបើតាមទីភ្នាក់ងារព័ត៌មាន AFP ចេញផ្សាយកាលពីខែធ្នូ។",
+            "Reuters បានរាយការណ៍ថា លោកនឹងមក។",
+            "ក្នុងលិខិតដែល\u200bទីភ្នាក់ងារ\u200bសារព័ត៌មាន AP ទទួលបាន។",
+        ):
+            paragraphs = [KHMER_TEXT] * 3 + [citation] + [KHMER_TEXT] * 4
+            record, reason = voa.extract_article(voa_page(paragraphs), URL)
+            self.assertIsNone(record, citation)
+            self.assertIn("cited as a source", reason)
 
     def test_agency_name_in_middle_is_not_a_credit(self):
         paragraphs = [KHMER_TEXT] * 3 + ["Reuters"] + [KHMER_TEXT] * 4
@@ -137,7 +151,7 @@ class VoaKhmerOnlyTests(unittest.TestCase):
         self.assertIsNotNone(record)
 
     def test_khmer_share_ignores_spaces_and_zero_width(self):
-        self.assertEqual(voa.khmer_share("ក​ ខ\n"), 1.0)
+        self.assertEqual(voa.khmer_share("ក\u200b ខ\n"), 1.0)
         self.assertEqual(voa.khmer_share("កabខ"), 0.5)
         self.assertEqual(voa.khmer_share(""), 0.0)
 

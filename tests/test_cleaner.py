@@ -86,15 +86,67 @@ class SplitSentencesTests(unittest.TestCase):
         text = "តម្លៃ 3.5 ដុល្លារ របស់ U.S. ខ្ពស់។"
         self.assertEqual(cleaner.split_sentences(text), [text])
 
+    # ? and ! inside a «» quote do not end the sentence.
+    def test_question_inside_quote_not_split(self):
+        text = "គាត់សួរថា «តើយើងទៅណា? ហេតុអ្វី!» រួចគាត់ចេញទៅ។ ប្រយោគថ្មី។"
+        self.assertEqual(
+            cleaner.split_sentences(text),
+            ["គាត់សួរថា «តើយើងទៅណា? ហេតុអ្វី!» រួចគាត់ចេញទៅ។", "ប្រយោគថ្មី។"],
+        )
+
+    def test_split_at_closing_quote_followed_by_end_mark(self):
+        text = "គាត់ថា «យើងទៅណា? មិនដឹងទេ!»។ ប្រយោគថ្មី។"
+        self.assertEqual(
+            cleaner.split_sentences(text),
+            ["គាត់ថា «យើងទៅណា? មិនដឹងទេ!»។", "ប្រយោគថ្មី។"],
+        )
+
+    def test_quote_closing_at_end_of_line(self):
+        text = "គាត់ថា «យើងទៅណា? មិនដឹងទេ!»\nប្រយោគថ្មី?"
+        self.assertEqual(
+            cleaner.split_sentences(text),
+            ["គាត់ថា «យើងទៅណា? មិនដឹងទេ!»", "ប្រយោគថ្មី?"],
+        )
+
+    def test_question_outside_quote_still_splits(self):
+        text = "គាត់ថា «ល្អ»។ តើយើងទៅណា? យើងទៅផ្ទះ!"
+        self.assertEqual(
+            cleaner.split_sentences(text),
+            ["គាត់ថា «ល្អ»។", "តើយើងទៅណា?", "យើងទៅផ្ទះ!"],
+        )
+
+    def test_khmer_full_stop_inside_quote_still_splits(self):
+        text = "គាត់ថា «ខ្ញុំទៅ។ អ្នកមក?» ចប់។"
+        self.assertEqual(cleaner.split_sentences(text), ["គាត់ថា «ខ្ញុំទៅ។", "អ្នកមក?» ចប់។"])
+
+    def test_unclosed_quote_waits_for_khmer_full_stop(self):
+        text = "គាត់ថា «យើងទៅណា? មកវិញ។ ប្រយោគថ្មី។"
+        self.assertEqual(
+            cleaner.split_sentences(text),
+            ["គាត់ថា «យើងទៅណា? មកវិញ។", "ប្រយោគថ្មី។"],
+        )
+
+    # Sentences ending in ។» ។” ?» !» count as properly ended.
+    def test_closing_quote_after_end_mark_counts_as_ended(self):
+        for text in ("ល្អ។»", "ល្អ។”", "ល្អ?»", "ល្អ!»", "ល្អ។» ", "ល្អ។"):
+            self.assertTrue(cleaner._ends_sentence(text), text)
+        for text in ("ល្អ»", "ល្អ៖", "ល្អ"):
+            self.assertFalse(cleaner._ends_sentence(text), text)
+
+    def test_line_ending_with_quoted_question_not_joined(self):
+        long = "ប្រជាពលរដ្ឋខ្មែររាប់ពាន់នាក់នៅក្នុងខេត្តសៀមរាបនិងខេត្តបាត់ដំបង"
+        text = "ប្រយោគមុន។\n«" + long + "?»\n" + long + "។"
+        self.assertEqual(cleaner.join_lines(text), text)
+
 
 class ZeroWidthJoinerTests(unittest.TestCase):
     def test_zwj_removed_even_between_khmer(self):
         counts = Counter()
-        self.assertEqual(cleaner.clean_text("ក‍ខ ប្‍រ", counts=counts), "កខ ប្រ")
-        self.assertEqual(counts["‍"], 2)
+        self.assertEqual(cleaner.clean_text("ក\u200dខ ប្\u200dរ", counts=counts), "កខ ប្រ")
+        self.assertEqual(counts["\u200d"], 2)
 
     def test_zwnj_still_kept_between_khmer(self):
-        self.assertEqual(cleaner.clean_text("ប‌ក"), "ប‌ក")
+        self.assertEqual(cleaner.clean_text("ប\u200cក"), "ប\u200cក")
 
 
 class BoilerplateTests(unittest.TestCase):
@@ -121,6 +173,80 @@ class BoilerplateTests(unittest.TestCase):
     def test_media_placeholder_phrase_inside_text_kept(self):
         text = "គាត់ថា No media source currently available ក្នុងវីដេអូ។"
         self.assertEqual(cleaner.remove_boilerplate(text), text)
+
+    def test_listen_notices_removed(self):
+        counts = Counter()
+        text = (
+            "ប្រយោគ។\n"
+            "សូមស្តាប់សំឡេងទាំងស្រុងនៃកម្មវិធីហេឡូវីអូអេ ថ្ងៃទី ០៧ មិថុនា ២០១២៖\n"
+            "ស្តាប់សំឡេងទាំងស្រុងនៃកម្មវិធីហេឡូវីអូអេថ្ងៃទី ០៥ ខែមិនា ឆ្នាំ២០១២៖\n"
+            "សូមស្តាប់ការបកស្រាយរបស់អ្នកឯកទេសរូបនេះដូចតទៅ៖\n"
+            "ប្រយោគទីពីរ។"
+        )
+        self.assertEqual(cleaner.remove_boilerplate(text, counts), "ប្រយោគ។\nប្រយោគទីពីរ។")
+        self.assertEqual(counts["listen-notice"], 3)
+
+    def test_listen_word_in_normal_sentence_kept(self):
+        text = "ស្តាប់ការពន្យល់របស់លោករួច គាត់បានយល់ព្រម។\nប្រយោគ។"
+        self.assertEqual(cleaner.remove_boilerplate(text), text)
+
+    def test_sign_off_lines_at_end_removed(self):
+        counts = Counter()
+        text = "ប្រយោគចុងក្រោយ។\nពីទីក្រុងភ្នំពេញ\nខ្ញុំ ជន សក្តា VOA\nសម្លេង\nស.រ.អា.៕"
+        self.assertEqual(cleaner.remove_boilerplate(text, counts), "ប្រយោគចុងក្រោយ។")
+        self.assertEqual(counts["sign-off"], 4)
+
+    def test_contributor_credit_at_end_removed(self):
+        for credit in ("Long Nguyen រាយការណ៍បន្ថែម", "រាយការណ៍បន្ថែមដោយអ្នកនាង Adrianna Zhang។"):
+            self.assertEqual(cleaner.remove_boilerplate("ប្រយោគ។\n" + credit), "ប្រយោគ។")
+
+    def test_sign_off_words_not_at_end_kept(self):
+        text = "ពីទីក្រុងភ្នំពេញ\nប្រធានាធិបតីស.រ.អា.បាននិយាយ។\nសម្លេង\nប្រយោគចុងក្រោយ។"
+        self.assertEqual(cleaner.remove_boilerplate(text), text)
+
+    def test_bracketed_byline_removed(self):
+        counts = Counter()
+        text = "ប្រយោគ។ (សុខ ខេមរា, Hello VOA, វ៉ាស៊ីនតោន, ធ្នូ ២០១៥)\nប្រយោគទីពីរ។"
+        self.assertEqual(cleaner.remove_boilerplate(text, counts), "ប្រយោគ។\nប្រយោគទីពីរ។")
+        self.assertEqual(counts["byline"], 1)
+
+    def test_voa_in_brackets_inside_sentence_kept(self):
+        text = "អ្នកសារព័ត៌មានវិទ្យុសំឡេងសហរដ្ឋអាមេរិក (VOA) បាននិយាយ។\nប្រយោគ។"
+        self.assertEqual(cleaner.remove_boilerplate(text), text)
+
+    def test_final_colon_line_removed(self):
+        counts = Counter()
+        text = "ប្រយោគ។\nលោកបន្ថែមថា៖\n«ល្អ។»\nលោក X មានប្រសាសន៍ដូចតទៅ៖"
+        self.assertEqual(cleaner.remove_boilerplate(text, counts), "ប្រយោគ។\nលោកបន្ថែមថា៖\n«ល្អ។»")
+        self.assertEqual(counts["final-colon-line"], 1)
+
+    def test_final_colon_sentence_removed_rest_of_paragraph_kept(self):
+        text = "ប្រយោគទីមួយ។ ប្រយោគទីពីរ។ លោក X បានសម្ភាសដែលមានខ្លឹមសារដូចតទៅ៖"
+        self.assertEqual(cleaner.remove_boilerplate(text), "ប្រយោគទីមួយ។ ប្រយោគទីពីរ។")
+
+    def test_reporter_intro_removed_at_paragraph_start(self):
+        counts = Counter()
+        text = "ប្រយោគ។\nខ្ញុំ ជន សក្តា រាយការណ៍ជូនដូចតទៅ៖ ក្រសួងការបរទេសបាននិយាយ។"
+        self.assertEqual(
+            cleaner.remove_reporter_intro(text, counts), "ប្រយោគ។\nក្រសួងការបរទេសបាននិយាយ។"
+        )
+        self.assertEqual(counts["reporter-intro"], 1)
+
+    def test_reporter_intro_inside_sentence_kept(self):
+        text = "លោកថា ខ្ញុំ ជន សក្តា រាយការណ៍ជូនដូចតទៅ៖ ល្អ។"
+        self.assertEqual(cleaner.remove_reporter_intro(text), text)
+
+    def test_sign_off_article_end_to_end(self):
+        record = {"id": "1", "text": (
+            "ប្រទេសកម្ពុជាកំពុងស្វះស្វែងរកវិធានការ\nតាមផ្លូវច្បាប់។\nខ្ញុំ\n"
+            "ជន សក្តា រាយការណ៍ជូនដូចតទៅ៖\nក្រសួងការបរទេសកម្ពុជា\nបានណែនាំកុងស៊ុល។\n"
+            "ពីទីក្រុងភ្នំពេញ\nខ្ញុំ ជន សក្តា VOA\nសម្លេង\nស.រ.អា.៕"
+        )}
+        texts = [r["text"] for r in cleaner.sentence_records(record, "x")]
+        self.assertEqual(texts, [
+            "ប្រទេសកម្ពុជាកំពុងស្វះស្វែងរកវិធានការ តាមផ្លូវច្បាប់។",
+            "ក្រសួងការបរទេសកម្ពុជា បានណែនាំកុងស៊ុល។",
+        ])
 
     def test_translator_credit_line_removed(self):
         counts = Counter()
@@ -190,8 +316,26 @@ class JoinLinesTests(unittest.TestCase):
         self.assertEqual(cleaner.join_lines(text), text)
 
     def test_heading_after_another_heading_not_joined(self):
-        text = self.SHORT + "\n" + self.SHORT + "\n" + self.LONG + "។"
+        # Two complete sentences first, so the article is not hard-wrapped.
+        text = "ប្រយោគមុន។\nប្រយោគមុនទៀត។\n" + self.SHORT + "\n" + self.SHORT + "\n" + self.LONG + "។"
         self.assertEqual(cleaner.join_lines(text), text)
+
+    # Hard-wrapped articles: more than half of the lines do not end a sentence.
+    def test_hard_wrapped_article_joins_every_line(self):
+        counts = Counter()
+        text = "ថ្ងៃទី១\n" + self.SHORT + "\nនិង\n" + self.LONG + "។\n" + self.SHORT
+        self.assertEqual(
+            cleaner.join_lines(text, counts),
+            "ថ្ងៃទី១ " + self.SHORT + " និង " + self.LONG + "។\n" + self.SHORT,
+        )
+        self.assertEqual(counts["hard-wrapped-article"], 1)
+        self.assertEqual(counts["kept-heading"] + counts["kept-short-line"], 0)
+
+    def test_half_unterminated_is_not_hard_wrapped(self):
+        counts = Counter()
+        text = "ប្រយោគមុន។\n" + self.SHORT + "\n" + self.LONG + "។\n" + self.SHORT
+        self.assertEqual(cleaner.join_lines(text, counts), text)
+        self.assertEqual(counts["hard-wrapped-article"], 0)
 
     def test_short_line_inside_broken_sentence_still_joined(self):
         counts = Counter()
@@ -230,6 +374,22 @@ class SentenceRecordTests(unittest.TestCase):
         self.assertIs(records[0]["changed"], True)
         self.assertNotIn("html_file", records[0])
         self.assertEqual(counts["short-sentence"], 1)
+
+    def test_headings_and_gallery_links_dropped(self):
+        counts = Counter()
+        long = "ប្រជាពលរដ្ឋខ្មែររាប់ពាន់នាក់នៅក្នុងខេត្តសៀមរាបនិងខេត្តបាត់ដំបង"
+        record = {"id": "1", "text": (
+            "ប្រយោគមុនដែលមានអត្ថន័យ។\nការបារម្ភពីព័ត៌មានសម្ងាត់\n" + long + "។\n"
+            "ទស្សនាកម្រងរូបភាពនៃការតវ៉ារបស់ប្រជាពលរដ្ឋមកពីខេត្តក្រចេះ"
+        )}
+        texts = [r["text"] for r in cleaner.sentence_records(record, "x", counts=counts)]
+        self.assertEqual(texts, ["ប្រយោគមុនដែលមានអត្ថន័យ។", long + "។"])
+        self.assertEqual(counts["no-end-mark"], 2)
+
+    def test_sentence_ending_in_quote_after_end_mark_kept(self):
+        record = {"id": "1", "text": "គាត់ថា «យើងនឹងទៅផ្ទះវិញ។»\nគាត់សួរថា «តើយើងទៅណាវិញ?»"}
+        texts = [r["text"] for r in cleaner.sentence_records(record, "x")]
+        self.assertEqual(texts, ["គាត់ថា «យើងនឹងទៅផ្ទះវិញ។»", "គាត់សួរថា «តើយើងទៅណាវិញ?»"])
 
     def test_cli_writes_one_sentence_per_line(self):
         with tempfile.TemporaryDirectory() as folder:

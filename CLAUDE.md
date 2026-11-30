@@ -41,57 +41,75 @@ Done:
 - VOA collector options: `--spread` (all archive sitemaps, articles spread
   over time by id, `--seed`), `--min-year`, `--max-per-year`,
   `--max-per-section`, `--exclude`. Saves a `section` field (JSON-LD
-  `articleSection`). Wire check now also skips articles whose last 2
-  paragraphs name AP/AFP/Reuters. Khmer-only check: skips the section
+  `articleSection`). Khmer-only check: skips the section
   "VOA Khmer in English" and articles with less than 50% Khmer characters
   (on resume, such saved articles do not count towards the limits).
   `--favour-economy` (+ `--favour-share`, default 0.25) tries URLs whose
   slug has economy words more often.
+- Wire check (`wire_reason`): agency name in the author or the first 1,000
+  characters; AP/AFP/Reuters in the last 2 paragraphs; and (2026-11-30) an
+  agency cited as a source anywhere (`WIRE_SOURCE_RE`: "ទីភ្នាក់ងារ…",
+  "សារព័ត៌មាន…", "យោងតាម/បើតាម", "ប្រាប់" before the name, or
+  "រាយការណ៍/ទទួលបាន/ឱ្យដឹង" right after it; a bare mention is not enough).
+  It flagged 16 of the 500 articles (all of the articles that mention an
+  agency at all). No Khmer spellings of the agency names were found.
 - Economy check (2026-11-29): the economy section (សេដ្ឋកិច្ច) is small, 6 of
   418 Khmer articles in the sample (about 1.4%). Economy/business stories are
   mostly filed under Cambodia/International/America. 3,177 of 71,916 archive
   URLs have an economy word in the slug; about 24 of 26 such sample articles
   were real economy/business stories.
 - `collector/finalise_raw.py`: moves articles that fail the Khmer-only check
-  to a `--removed` file (appends, never deletes) and caps the count with
-  `--keep`/`--seed`. The exact commands behind the v1 data are in README
-  "How the v1 data was made".
-- `collector/check_wire_credits.py` (read-only): 0 of the 500 articles in
-  `voa_khmer_500.jsonl` fail the wire check.
-- `cleaner/clean_text.py`: removes hidden characters, normalises spaces,
-  fixes Khmer typing order and vowel encoding, removes repeated marks, stores
-  subscript ដ/ត one way (`្ត`, except `្ដ` after `ណ`), splits sentences at
-  `។ ៕ ៚ ? !`, drops sentences with fewer than 10 Khmer characters.
+  or the wire check to a `--removed` file (appends, never deletes) and caps
+  the count with `--keep`/`--seed`. The exact commands behind the v1 data
+  are in README "How the v1 data was made".
+- `collector/check_wire_credits.py` (read-only): 0 of the 484 articles in
+  `voa_khmer_v1.jsonl` fail the wire check.
+- `cleaner/clean_text.py`: removes hidden characters (incl. U+200D),
+  normalises spaces, fixes Khmer typing order and vowel encoding, removes
+  repeated marks, stores subscript ដ/ត one way (`្ត`, except `្ដ` after
+  `ណ`); removes VOA boilerplate (call-in advert, media placeholder, "listen
+  to…៖" notices, translator credits, bracketed byline, reporter intro and
+  end-of-article sign-offs, a final "…as follows៖" sentence); joins lines
+  that do not end a sentence (short paragraph-starting lines are headings
+  and are not joined, except in hard-wrapped articles where over half the
+  lines are unterminated); splits at `។ ៕ ៚ ? !` but not at `? !` inside
+  «» quotes; drops pieces under 10 Khmer characters and pieces without an
+  end mark (headings, captions, gallery links).
+- `tools/lists.py` and `tools/build_check.py`: review lists a-f (no end
+  mark, ends with ៖, under 20 Khmer characters, over 400 characters, text
+  repeated 3+ times, over 30% Latin) and `reports/cleaner_check.html`
+  (gitignored) with list g (30 random sentences from 2010-2013 and 30 from
+  2020-2025, seed 42).
 - Tests: `tests/test_collectors.py` (VOA), `tests/test_cleaner.py`
-  (44 tests pass).
-- v1 data (2026-11-30): `data/raw/voa_khmer/voa_khmer_500.jsonl` (500 Khmer
-  articles, 2010-2025, 33 sections, top-up run with seed 43) and
-  `data/processed/voa_khmer_500_sentences.jsonl` (11,263 sentences). The 82
-  non-Khmer articles (80 "VOA Khmer in English", 2 under 50% Khmer), the old
-  200-article file and the local Wikipedia data were moved to
-  `../khmerannotate_archive/` (outside the repo, nothing deleted).
+  (91 tests pass).
+- v1 data (2026-11-30): `data/raw/voa_khmer/voa_khmer_v1.jsonl` (484 Khmer
+  articles, 2010-2025, 33 sections, top-up run with seed 43; renamed from
+  `voa_khmer_500.jsonl`) and `data/processed/voa_khmer_v1_sentences.jsonl`
+  (10,476 sentences). Review lists: a 0, b 0, c 70 (real short sentences,
+  kept; no target), d 108, e 0, f 37. The 82 non-Khmer articles (80 "VOA
+  Khmer in English", 2 under 50% Khmer) and the 16 wire-cited articles are
+  in `../khmerannotate_archive/data/raw/voa_khmer/voa_khmer_removed.jsonl`;
+  the old 200-article file and the local Wikipedia data are in
+  `../khmerannotate_archive/` too (outside the repo, nothing deleted).
 - `huggingface_hub` installed in the venv.
-- Hugging Face dataset (2026-11-30): now holds only
-  `voa_khmer/voa_khmer_500.jsonl` and `processed/voa_khmer_500_sentences.jsonl`
-  with a new data card (old 200-article and Wikipedia files removed).
+- Hugging Face dataset (2026-11-30): holds only
+  `voa_khmer/voa_khmer_v1.jsonl` (484 articles) and
+  `processed/voa_khmer_v1_sentences.jsonl` (10,476 sentences) with a data
+  card; commit `dfdeba89`, tagged `data-v1`. The code for this data is
+  tagged `data-v1` on GitHub.
 - Empty planned folders (`baseline/`, `checker/`, `guidelines/`) hold a
   `.gitkeep` so they exist on GitHub.
 
 Open:
-- Wire check looks only at the author, the start and the last 2 paragraphs;
-  agencies named in the middle of the text are not checked.
 - 2010, 2011, 2013 and 2025 have few articles (7, 11, 3, 8).
-- Splitter: it splits at `?` and `!` even inside «» quotes, so the rest of
-  the sentence becomes a separate fragment (30 sentences in the earlier
-  9,105-sentence output ended in `?`/`!` with a `«` still open).
-  Not fixed yet.
+- `។` inside «» quotes still ends a sentence, so a long quote becomes
+  several sentences (`«…។`, `…»។`); most of the 70 short sentences in list c
+  are such quote pieces or short quoted speech.
 - The subscript ដ/ត rule was written from memory of SIL's `khnormal` and is
   unverified (it made 1,401 changes on ODC text). The team must decide
   whether to keep it.
 - Word segmentation for word-by-word annotation (candidate: `khmer-nltk`;
   zero-width spaces can mark word boundaries and are currently removed
   unless `--keep-zwsp` is used).
-- Output still contains headings, date lines and source captions, duplicate
-  sentences and a few very long sentences (not re-counted on the final
-  11,263-sentence output).
+- The script that builds `reports/data_viewer.html` is not in the repo yet.
 - The spaced `។ ល។` variant is split wrongly.

@@ -1,12 +1,13 @@
 """List saved VOA articles that the wire check would skip (read-only).
 
 Uses the same check as the VOA scraper: a wire story (agency name in the
-author or the start of the text) or a credit line naming AP/AFP/Reuters in the
-last paragraphs. Nothing is changed or deleted.
+author or the start of the text), a credit line naming AP/AFP/Reuters in the
+last paragraphs, or an agency cited as a source anywhere in the text.
+Nothing is changed or deleted.
 
 Example (run from the repository root):
 
-    python collector/check_wire_credits.py data/raw/voa_khmer/voa_khmer_500.jsonl
+    python collector/check_wire_credits.py data/raw/voa_khmer/voa_khmer_v1.jsonl
 """
 
 from __future__ import annotations
@@ -47,7 +48,7 @@ def main(argv: list[str] | None = None) -> int:
         for reason, count in reasons.most_common():
             print(f"  {reason}: {count}")
         for record, reason in hits:
-            tag = "end" if "credit at end" in reason else "start"
+            tag = "end" if "credit at end" in reason else "source" if "cited" in reason else "start"
             print(f"  [{tag}] {record.get('url')}")
     return 0
 

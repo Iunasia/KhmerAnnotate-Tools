@@ -15,7 +15,7 @@ raw text      Unicode      label       QA and     XLM-R NER
 
 | Folder | Purpose | Status |
 |---|---|---|
-| `collector/` | Collect Khmer news text from VOA Khmer | Ready (500 raw articles collected) |
+| `collector/` | Collect Khmer news text from VOA Khmer | Ready (484 raw articles collected) |
 | `cleaner/` | Clean hidden characters, fix Khmer typing order and vowel encoding, split sentences | In progress (word splitting not done yet) |
 | `guidelines/` | Khmer annotation rulebook | Planned |
 | `checker/` | Flag annotation mistakes and measure agreement | Planned |
@@ -75,8 +75,8 @@ This puts the files where the scripts expect them:
 
 | File | Contents |
 |---|---|
-| `data/raw/voa_khmer/voa_khmer_500.jsonl` | 500 VOA Khmer news articles (2010–2025) |
-| `data/processed/voa_khmer_500_sentences.jsonl` | The same articles cleaned and split into 11,263 sentences |
+| `data/raw/voa_khmer/voa_khmer_v1.jsonl` | 484 VOA Khmer news articles (2010–2025) |
+| `data/processed/voa_khmer_v1_sentences.jsonl` | The same articles cleaned and split into 10,476 sentences |
 
 To upload new or updated files (needs write access):
 
@@ -99,9 +99,12 @@ On MSYS2 the `hf` command is in `.venv\bin\hf.exe`.
 
 The VOA collector checks `robots.txt`, waits between requests, and appends
 only URLs that are not already saved. It skips AP/Reuters/AFP material: a
-wire story (agency name in the author or the start of the text), or an
+wire story (agency name in the author or the start of the text), an
 article whose last paragraphs name AP, AFP or Reuters (for example "some
-information in this report is from AP and Reuters"). It also skips articles
+information in this report is from AP and Reuters"), or an article that
+cites one of them as a source anywhere in the text (for example "according
+to the AP report", "told the Associated Press" or "Reuters reported"). A
+bare mention of the name is not enough. It also skips articles
 that are not in Khmer: the "VOA Khmer in English" section, and any article
 whose text is less than 50% Khmer characters. Each saved article has a
 `section` field (for example politics or health), taken from the page.
@@ -120,7 +123,7 @@ python collector/voa_khmer_scraper.py --source sitemap --max 500 --delay 3
 python collector/voa_khmer_scraper.py --overwrite --max 50
 ```
 
-Output: `data/raw/voa_khmer/voa_khmer_500.jsonl` (change it with `--out`).
+Output: `data/raw/voa_khmer/voa_khmer_v1.jsonl` (change it with `--out`).
 
 ### Spread articles across years and sections
 
@@ -139,7 +142,7 @@ order set by `--seed`. These limits decide what is saved:
 ```powershell
 python collector/voa_khmer_scraper.py --spread --max 500 --min-year 2010 `
   --max-per-year 40 --max-per-section 80 --seed 42 `
-  --out data/raw/voa_khmer/voa_khmer_500.jsonl
+  --out data/raw/voa_khmer/voa_khmer_v1.jsonl
 ```
 
 Articles already in the `--out` file count towards the limits, so a stopped
@@ -151,7 +154,7 @@ To list saved articles that the wire check would now skip (nothing is
 changed):
 
 ```powershell
-python collector/check_wire_credits.py data/raw/voa_khmer/voa_khmer_500.jsonl
+python collector/check_wire_credits.py data/raw/voa_khmer/voa_khmer_v1.jsonl
 ```
 
 VOA-produced text is public domain, but third-party wire material is not. The
@@ -168,22 +171,22 @@ per line, ready for annotation.
 python cleaner/clean_text.py
 
 # Clean one file
-python cleaner/clean_text.py --input data/raw/voa_khmer/voa_khmer_500.jsonl
+python cleaner/clean_text.py --input data/raw/voa_khmer/voa_khmer_v1.jsonl
 
 # Keep zero-width spaces as word-boundary hints
 python cleaner/clean_text.py --keep-zwsp
 ```
 
 Output: `data/processed/<name>_sentences.jsonl`, for example
-`data/processed/voa_khmer_500_sentences.jsonl`.
+`data/processed/voa_khmer_v1_sentences.jsonl`.
 
 What it does:
 
 1. Applies Unicode NFC normalisation.
-2. Removes hidden characters: zero-width spaces, byte-order marks, soft
-   hyphens, direction marks and control characters. Zero-width joiners and
-   non-joiners are kept only between two Khmer characters, where they change
-   how the text is drawn.
+2. Removes hidden characters: zero-width spaces, zero-width joiners,
+   byte-order marks, soft hyphens, direction marks and control characters.
+   Zero-width non-joiners are kept only between two Khmer characters, where
+   they change how the text is drawn.
 3. Turns unusual spaces (no-break, thin, tabs, ...) into a normal space and
    collapses repeated spaces.
 4. Fixes Khmer vowel encoding: a vowel typed as two parts (`េ` + `ី` for
@@ -194,10 +197,29 @@ What it does:
    mark typed twice in a row is kept once. Subscript `ដ` and subscript `ត`
    look identical, so they are stored as `្ត`, except after `ណ` (`ណ្ដ`).
    After this, words that look the same are stored the same way.
-6. Splits each paragraph into sentences at `។`, `៕`, `៚`, `?` and `!`. The
-   abbreviation `។ល។` and Latin full stops do not end a sentence.
-7. Drops sentences with fewer than 10 Khmer characters (`--min-khmer`), such
-   as English-only lines.
+6. Removes VOA boilerplate: the call-in advert (phone, Facebook, e-mail),
+   "No media source currently available", "listen to the full programme…៖"
+   notices, translator credits (`ប្រែសម្រួលដោយ…`), bracketed bylines such as
+   "(name, Hello VOA, city, date)", "I <name> report as follows:", and
+   reporter sign-offs at the end of an article ("from <city>", "I <name>
+   VOA", "audio", "ស.រ.អា.", "<name> reported additionally"). A last
+   sentence ending with `៖` ("…as follows:") is dropped, because the audio
+   or video it introduced is not in the text.
+7. Joins lines that do not end a sentence: a line that does not end with
+   `។ ៕ ៚ ? !` is joined to the next one, so a sentence broken over two
+   lines, or "he said:" (`៖`) before a quote, stays whole. A short line
+   (under 40 Khmer characters) that starts a paragraph is a heading and is
+   not joined. In a hard-wrapped article (more than half of its lines do not
+   end a sentence), every such line is joined.
+8. Splits each paragraph into sentences at `។`, `៕`, `៚`, `?` and `!`. The
+   abbreviation `។ល។` and Latin full stops do not end a sentence, and `?`
+   or `!` inside a `«»` quote do not end it either (the sentence ends at the
+   closing `»` and the next end mark). A sentence may end with a closing
+   quote after its end mark, as in `។»`, `។”`, `?»` or `!»`.
+9. Drops sentences with fewer than 10 Khmer characters (`--min-khmer`), such
+   as English-only lines, and pieces that do not end with `។ ៕ ៚ ? !`
+   (headings, captions, photo-gallery links). Every output line is a
+   sentence.
 
 The script prints how many of each fix it made.
 
@@ -209,17 +231,32 @@ Not done yet:
 
 - Splitting sentences into words. Zero-width spaces in the raw text can mark
   word boundaries, so use `--keep-zwsp` if you need them.
-- The output still contains some lines that are not sentences (headings, date
-  lines, "source:" captions) and some repeated sentences.
+- `។` inside a `«»` quote still ends a sentence, so a long quote becomes
+  several sentences (for example `«…។` and `…»។`).
 - The subscript `ដ`/`ត` rule has not been checked against a reference yet.
   Review it before relying on the output.
 
 Run the tests with `python -m unittest discover -s tests -t .`.
 
+### Check the cleaned output
+
+`tools/lists.py` counts sentences that may need a look: no end mark,
+ending with `៖`, under 20 Khmer characters, over 400 characters, repeated 3
+or more times, and more than 30% Latin letters. `tools/build_check.py` puts
+these lists, plus 30 random sentences from 2010–2013 and 30 from 2020–2025,
+into `reports/cleaner_check.html` (not committed) so they can be read with
+the Khmer font.
+
+```powershell
+python tools/lists.py              # counts
+python tools/lists.py --show a     # print one list
+python tools/build_check.py        # write reports/cleaner_check.html
+```
+
 ## How the v1 data was made
 
-These are the exact steps behind `voa_khmer_500.jsonl` (500 articles) and
-`voa_khmer_500_sentences.jsonl` (11,263 sentences). Run them from the
+These are the exact steps behind `voa_khmer_v1.jsonl` (484 articles) and
+`voa_khmer_v1_sentences.jsonl` (10,476 sentences). Run them from the
 repository root. The old 200-article file `voa_khmer.jsonl` is used only as
 an `--exclude` list; it now lives in `../khmerannotate_archive/`.
 
@@ -230,28 +267,31 @@ $old = "../khmerannotate_archive/data/raw/voa_khmer/voa_khmer.jsonl"
 # 1. First run: 500 articles (seed 42)
 .venv\Scripts\python.exe collector/voa_khmer_scraper.py --spread --max 500 --min-year 2010 `
   --max-per-year 40 --max-per-section 80 --seed 42 `
-  --exclude $old --out data/raw/voa_khmer/voa_khmer_500.jsonl
+  --exclude $old --out data/raw/voa_khmer/voa_khmer_v1.jsonl
 
 # 2. Top-up: 82 more articles (seed 43, favour economy stories)
 .venv\Scripts\python.exe collector/voa_khmer_scraper.py --spread --favour-economy --max 82 `
   --min-year 2010 --max-per-year 40 --max-per-section 80 --seed 43 `
-  --exclude $old --out data/raw/voa_khmer/voa_khmer_500.jsonl
+  --exclude $old --out data/raw/voa_khmer/voa_khmer_v1.jsonl
 
-# 3. Move non-Khmer articles out; keep at most 500 (582 -> 500)
-.venv\Scripts\python.exe collector/finalise_raw.py data/raw/voa_khmer/voa_khmer_500.jsonl `
-  --removed ../khmerannotate_archive/data/raw/voa_khmer/voa_khmer_500_non_khmer.jsonl `
+# 3. Move non-Khmer and wire articles out; keep at most 500 (582 -> 484)
+.venv\Scripts\python.exe collector/finalise_raw.py data/raw/voa_khmer/voa_khmer_v1.jsonl `
+  --removed ../khmerannotate_archive/data/raw/voa_khmer/voa_khmer_removed.jsonl `
   --keep 500 --seed 42
 
 # 4. Clean and split into sentences
-.venv\Scripts\python.exe cleaner/clean_text.py --input data/raw/voa_khmer/voa_khmer_500.jsonl
+.venv\Scripts\python.exe cleaner/clean_text.py --input data/raw/voa_khmer/voa_khmer_v1.jsonl
 ```
 
 Notes:
 
 - Step 1 ran before the scraper had its Khmer-only check, so it saved 80
-  articles from "VOA Khmer in English" and 2 that are under 50% Khmer. The
-  scraper now skips these, so a new run of steps 1-2 saves only Khmer
-  articles and step 3 has nothing to move (it is kept as a safety check).
+  articles from "VOA Khmer in English" and 2 that are under 50% Khmer.
+  Steps 1-2 also ran before the check for agencies cited as a source, so
+  they saved 16 articles that cite AP, AFP or Reuters. Step 3 moved all 98
+  to the `--removed` file. The scraper now skips both kinds while
+  collecting, so a new run of steps 1-2 would save other articles in their
+  place and give a different set.
 - `finalise_raw.py` never deletes: moved articles are appended to the
   `--removed` file. If more than `--keep` Khmer articles remain, it picks
   them at random with `--seed` and keeps their original order.
