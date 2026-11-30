@@ -320,8 +320,11 @@ $env:PYTHONUTF8 = "1"
 
 This writes `pilot_tokens.jsonl` and `main_tokens.jsonl`: every field is
 kept, and two are added, `tokens` (the words) and `space_after` (true when a
-space follows the word in the text). The script checks that the words give
-back the original sentence exactly, and stops with an error if one does not.
+space follows the word in the text). After khmercut it makes two fixes: the
+punctuation marks `។ ៕ ? ! « » " ( ) ៖` are always their own token, and
+digits written together are one token (`០០` + `៣` → `០០៣`). The script checks
+that the words give back the original sentence exactly, and stops with an
+error if one does not.
 
 ### 3. Make the INCEpTION files
 

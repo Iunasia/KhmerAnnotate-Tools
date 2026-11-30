@@ -123,8 +123,10 @@ Done:
   khmer-viterbi-segmenter (dictionary non-commercial), ICU (breaks unknown
   names into syllables), khmersm (no licence, numpy<2 pin), khmer-nlp-kcc
   (breaks Latin names into letters). `tools/segment.py` adds `tokens` and
-  `space_after` (pilot 35.2, main 32.2 tokens per sentence; all 2,060 rebuild
-  the original text exactly).
+  `space_after`; after khmercut it splits punctuation (។ ៕ ? ! « » " ( ) ៖)
+  into its own token and joins adjacent digit tokens (samples-v1.1: 274
+  tokens split, 140 digit joins, 320 of 2,060 sentences changed; pilot 35.3,
+  main 32.3 tokens per sentence; all rebuild the original text exactly).
 - INCEpTION files (2026-11-30): `tools/to_inception.py` writes CoNLL-U to
   `data/samples/inception/` (pilot.conllu, main_01..main_40.conllu, 50
   sentences each, plus manifest.jsonl). `# sent_id` carries the sentence id;
@@ -135,9 +137,11 @@ Done:
 - Hugging Face samples (2026-11-30): `samples/` (pilot.jsonl, main.jsonl,
   *_tokens.jsonl, inception/*.conllu, inception/manifest.jsonl; 46 files)
   uploaded in commit `5205eaf2`, tagged `samples-v1`; data card has an
-  "Annotation samples" section. Download only the INCEpTION files with
+  "Annotation samples" section. samples-v1.1 (commit `c322116c`): new
+  token files and CoNLL-U files after the punctuation/digit fixes (43 files
+  changed). Download only the INCEpTION files with
   `hf download KhmerAnnotate/khmer-ner-raw --repo-type dataset --revision
-  samples-v1 --include "samples/inception/*" --local-dir data`.
+  samples-v1.1 --include "samples/inception/*" --local-dir data`.
 - Empty planned folders (`baseline/`, `checker/`, `guidelines/`) hold a
   `.gitkeep` so they exist on GitHub.
 

@@ -6,6 +6,10 @@ and main_tokens.jsonl next to them. Every input field is kept; two are added:
     tokens       the words, without spaces
     space_after  for each word, true if a space follows it in the text
 
+After khmercut, two fixes are applied: the punctuation marks ។ ៕ ? ! « » " ( )
+៖ are always their own token (split off any word they are glued to), and
+digit tokens that follow each other with no space are joined (០០ + ៣ -> ០០៣).
+
 The original text must come back exactly from
 "".join(t + (" " if s else "") for t, s in zip(tokens, space_after)).
 Sentences where it does not are reported and the script exits with code 1.
@@ -21,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import statistics
 import sys
 import time
@@ -53,6 +58,53 @@ def align(text: str, words: list[str]) -> tuple[list[str], list[bool]] | None:
     return tokens, space_after
 
 
+# Punctuation that is always its own token (each mark separately).
+PUNCTUATION = set("។៕?!«»\"()៖")  # ។ ៕ ? ! « » " ( ) ៖
+_DIGITS_RE = re.compile("[0-9០-៩]+")  # ASCII and Khmer digits
+
+
+def split_punctuation(tokens: list[str], space_after: list[bool]) -> tuple[list[str], list[bool], int]:
+    """Split every punctuation mark off the token it is glued to.
+
+    Returns the new tokens and flags, and how many tokens were split.
+    """
+    out_tokens: list[str] = []
+    out_space: list[bool] = []
+    changed = 0
+    for token, space in zip(tokens, space_after):
+        pieces: list[str] = []
+        for char in token:
+            if char in PUNCTUATION or not pieces or pieces[-1][-1] in PUNCTUATION:
+                pieces.append(char)
+            else:
+                pieces[-1] += char
+        if len(pieces) > 1:
+            changed += 1
+        out_tokens += pieces
+        out_space += [False] * (len(pieces) - 1) + [space]
+    return out_tokens, out_space, changed
+
+
+def join_digits(tokens: list[str], space_after: list[bool]) -> tuple[list[str], list[bool], int]:
+    """Join digit tokens that follow each other with no space (០០ + ៣ -> ០០៣).
+
+    Returns the new tokens and flags, and how many joins were made.
+    """
+    out_tokens: list[str] = []
+    out_space: list[bool] = []
+    joined = 0
+    for token, space in zip(tokens, space_after):
+        if (out_tokens and not out_space[-1] and _DIGITS_RE.fullmatch(out_tokens[-1])
+                and _DIGITS_RE.fullmatch(token)):
+            out_tokens[-1] += token
+            out_space[-1] = space
+            joined += 1
+        else:
+            out_tokens.append(token)
+            out_space.append(space)
+    return out_tokens, out_space, joined
+
+
 def rebuild(tokens: list[str], space_after: list[bool]) -> str:
     return "".join(t + (" " if s else "") for t, s in zip(tokens, space_after))
 
@@ -79,13 +131,21 @@ def main(argv: list[str] | None = None) -> int:
         start = time.perf_counter()
         counts: list[int] = []
         bad: list[str] = []
+        split_total = joined_total = 0
         with target.open("w", encoding="utf-8", newline="\n") as out:
             for row in rows:
                 result = align(row["text"], khmercut.nn.tokenize(row["text"]))
-                if result is None or rebuild(*result) != row["text"]:
+                if result is None:
                     bad.append(row["id"])
                     continue
-                row["tokens"], row["space_after"] = result
+                tokens, space_after, split = split_punctuation(*result)
+                tokens, space_after, joined = join_digits(tokens, space_after)
+                if rebuild(tokens, space_after) != row["text"]:
+                    bad.append(row["id"])
+                    continue
+                split_total += split
+                joined_total += joined
+                row["tokens"], row["space_after"] = tokens, space_after
                 counts.append(len(row["tokens"]))
                 out.write(json.dumps(row, ensure_ascii=False) + "\n")
         seconds = time.perf_counter() - start
@@ -93,6 +153,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{target}: {len(counts)} of {len(rows)} sentences in {seconds:.1f} s; tokens per sentence: "
               f"mean {statistics.mean(counts):.1f}, median {statistics.median(counts):g}, "
               f"min {min(counts)}, max {max(counts)}; not rebuilt exactly: {len(bad)}")
+        print(f"  punctuation split off {split_total} tokens; {joined_total} digit tokens joined")
         for sentence_id in bad:
             print(f"  NOT REBUILT: {sentence_id}")
     return 1 if failed else 0
