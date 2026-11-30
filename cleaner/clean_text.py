@@ -6,9 +6,10 @@ sentence per line, ready to be loaded into an annotation tool.
 Cleaning steps:
 
 1. Unicode NFC normalisation (never NFKC, which rewrites characters).
-2. Remove hidden characters: zero-width spaces, BOMs, soft hyphens,
-   direction marks and control characters. Zero-width (non-)joiners are kept
-   only between two Khmer characters, where they change how text is drawn.
+2. Remove hidden characters: zero-width spaces, zero-width joiners, BOMs,
+   soft hyphens, direction marks and control characters. Zero-width
+   non-joiners are kept only between two Khmer characters, where they change
+   how text is drawn.
 3. Turn unusual spaces (no-break, thin, ideographic, tabs, ...) into a
    normal space and collapse repeated spaces.
 4. Fix Khmer vowel encoding: a vowel typed as two parts (េ + ី for ើ,
@@ -17,7 +18,11 @@ Cleaning steps:
 5. Fix Khmer typing order: the marks of each syllable are put in the standard
    order (subscripts, register shifter, vowel, final signs), so words that
    look the same are stored the same way.
-6. Split paragraphs into sentences at ។ ៕ ៚ ? and !.
+6. Remove VOA boilerplate: the call-in advert (phone, Facebook page and
+   e-mail) and translator credits ("ប្រែសម្រួលដោយ ...").
+7. Join a line that does not end with ។ ៕ ៚ ? or ! to the next line, so a
+   sentence broken over two lines (or "he said:" before a quote) stays whole.
+8. Split paragraphs into sentences at ។ ៕ ៚ ? and !.
 
 Examples (run from the repository root):
 
@@ -41,7 +46,7 @@ RAW_DIR = Path("data/raw")
 OUT_DIR = Path("data/processed")
 
 ZWSP = "\u200b"
-JOINERS = "\u200c\u200d"  # zero-width non-joiner, zero-width joiner
+JOINERS = "\u200c"  # zero-width non-joiner (the zero-width joiner is removed)
 KHMER = "\u1780-\u17ff"
 
 # Hidden characters that are always removed (ZWSP is handled separately).
@@ -50,6 +55,7 @@ _HIDDEN = (
     "\u034f"  # combining grapheme joiner
     "\u061c\u200e\u200f"  # direction marks
     "\u17b4\u17b5"  # Khmer invisible inherent vowels
+    "\u200d"  # zero-width joiner
     "\u202a-\u202e"  # direction embeddings/overrides
     "\u2060-\u2064"  # word joiner, invisible operators
     "\u2066-\u2069"  # direction isolates
@@ -160,6 +166,108 @@ _SENTENCE_RE = re.compile(
 )
 
 
+# VOA call-in advert ("ways to take part: phone 012 51 51 94, Facebook ...,
+# e-mail ..."). Any line with one of these is dropped.
+_ADVERT_RE = re.compile(
+    r"hellovoa@voanews\.com|facebook\.com/voakhmer|០១២ ?៥១ ?៥១ ?៩៤", re.IGNORECASE
+)
+# Translator credit "ប្រែសម្រួលដោយ <name>" at the start of a line or right
+# after a sentence end, up to the end of the line. Inside a sentence
+# ("... ត្រូវបានប្រែសម្រួលដោយអ្នកបកប្រែ ...") it is real text and is kept.
+_CREDIT_RE = re.compile(f"(?:^|(?<=[{_END}{_CLOSERS}])) *ប្រែសម្រួលដោយ[^{_END}]*[{_END}]*$")
+
+
+# Text shown by VOA's video player when a clip is missing.
+_MEDIA_PLACEHOLDER_RE = re.compile(r"\s*no media source currently available\s*", re.IGNORECASE)
+
+
+def remove_boilerplate(text: str, counts: Counter | None = None) -> str:
+    """Drop VOA's call-in advert lines, media placeholders and translator credits."""
+    lines = []
+    for line in text.split("\n"):
+        if _ADVERT_RE.search(line):
+            if counts is not None:
+                counts["advert"] += 1
+            continue
+        if _MEDIA_PLACEHOLDER_RE.fullmatch(line):
+            if counts is not None:
+                counts["media-placeholder"] += 1
+            continue
+        line, number = _CREDIT_RE.subn("", line)
+        if counts is not None:
+            counts["translator-credit"] += number
+        line = line.strip()
+        if line:
+            lines.append(line)
+    return "\n".join(lines)
+
+
+COLON = "៖"  # ៖, "as follows" / "said:"
+
+
+def _ends_sentence(text: str) -> bool:
+    return text.rstrip(_CLOSERS + " ").endswith(tuple(_END))
+
+
+def join_lines(
+    text: str,
+    counts: Counter | None = None,
+    min_khmer: int = 10,
+    heading_khmer: int = 40,
+) -> str:
+    """Join each line that does not end a sentence to the next line.
+
+    A line ends a sentence when its last mark (before closing quotes or
+    brackets) is one of ។ ៕ ៚ ? !. Other lines, such as a sentence broken in
+    the middle or "he said:" (៖) before a quote, are joined with a space.
+
+    Not joined (left as their own line), unless they end with ៖:
+    - text with fewer than ``min_khmer`` Khmer characters (it is dropped
+      later as a short sentence);
+    - a line with fewer than ``heading_khmer`` Khmer characters that starts
+      a new paragraph (it is the first line, or the line before it was not
+      joined to it). Such lines are usually headings or captions.
+
+    Joins are counted as ``joined-colon`` (line ends with ៖), ``joined-long``
+    (line has at least ``heading_khmer`` Khmer characters) or
+    ``joined-short``.
+    """
+
+    def count(key: str) -> None:
+        if counts is not None:
+            counts[key] += 1
+
+    chunks: list[str] = []
+    last = ""  # the last line added to the current chunk
+    for line in text.split("\n"):
+        if not chunks:
+            chunks.append(line)
+            last = line
+            continue
+        current = chunks[-1]
+        starts_paragraph = current == last  # nothing was joined to it yet
+        join = not _ends_sentence(last)
+        if join and not last.endswith(COLON):
+            if khmer_chars(current) < min_khmer:
+                join = False
+                count("kept-short-line")
+            elif starts_paragraph and khmer_chars(last) < heading_khmer:
+                join = False
+                count("kept-heading")
+        if join:
+            if last.endswith(COLON):
+                count("joined-colon")
+            elif khmer_chars(last) >= heading_khmer:
+                count("joined-long")
+            else:
+                count("joined-short")
+            chunks[-1] = current + " " + line
+        else:
+            chunks.append(line)
+        last = line
+    return "\n".join(chunks)
+
+
 def clean_text(text: str, keep_zwsp: bool = False, counts: Counter | None = None) -> str:
     """Return ``text`` with hidden characters removed and spacing tidied.
 
@@ -231,6 +339,7 @@ def sentence_records(
     """Yield one output record per kept sentence of a raw article record."""
     doc_id = str(record.get("id") or record.get("url") or "")
     text = clean_text(record.get("text") or "", keep_zwsp, counts)
+    text = join_lines(remove_boilerplate(text, counts), counts, min_khmer)
     index = 0
     for sentence in split_sentences(text):
         if khmer_chars(sentence) < min_khmer:
@@ -300,6 +409,14 @@ def describe(counts: Counter) -> str:
     ]
     if fixes:
         parts.append("Khmer fixes: " + ", ".join(fixes))
+    lines = [
+        f"{key} x{counts[key]}"
+        for key in ("advert", "media-placeholder", "translator-credit", "joined-colon",
+                    "joined-long", "joined-short", "kept-heading", "kept-short-line")
+        if counts[key]
+    ]
+    if lines:
+        parts.append("lines: " + ", ".join(lines))
     return "; ".join(parts)
 
 

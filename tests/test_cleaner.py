@@ -87,6 +87,128 @@ class SplitSentencesTests(unittest.TestCase):
         self.assertEqual(cleaner.split_sentences(text), [text])
 
 
+class ZeroWidthJoinerTests(unittest.TestCase):
+    def test_zwj_removed_even_between_khmer(self):
+        counts = Counter()
+        self.assertEqual(cleaner.clean_text("ក‍ខ ប្‍រ", counts=counts), "កខ ប្រ")
+        self.assertEqual(counts["‍"], 2)
+
+    def test_zwnj_still_kept_between_khmer(self):
+        self.assertEqual(cleaner.clean_text("ប‌ក"), "ប‌ក")
+
+
+class BoilerplateTests(unittest.TestCase):
+    ADVERT = ("មធ្យោបាយចូលរួមសម្រាប់ប្រិយមិត្ត៖ ទូរស័ព្ទ ០១២ ៥១ ៥១ ៩៤ ហ្វេសប៊ុក "
+              "facebook.com/voakhmer អ៊ីម៉េល hellovoa@voanews.com")
+
+    def test_advert_line_removed(self):
+        counts = Counter()
+        text = "ប្រយោគទីមួយ។\n" + self.ADVERT + "\nប្រយោគទីពីរ។"
+        self.assertEqual(cleaner.remove_boilerplate(text, counts), "ប្រយោគទីមួយ។\nប្រយោគទីពីរ។")
+        self.assertEqual(counts["advert"], 1)
+
+    def test_advert_found_by_any_one_marker(self):
+        for line in ("ទូរស័ព្ទ ០១២ ៥១ ៥១ ៩៤", "Facebook.com/VOAKhmer", "hellovoa@voanews.com"):
+            self.assertEqual(cleaner.remove_boilerplate("ក។\n" + line), "ក។")
+
+    # Fix 1: VOA video-player placeholder.
+    def test_media_placeholder_removed(self):
+        counts = Counter()
+        text = "ប្រយោគ។\nNo media source currently available\nប្រយោគទីពីរ។"
+        self.assertEqual(cleaner.remove_boilerplate(text, counts), "ប្រយោគ។\nប្រយោគទីពីរ។")
+        self.assertEqual(counts["media-placeholder"], 1)
+
+    def test_media_placeholder_phrase_inside_text_kept(self):
+        text = "គាត់ថា No media source currently available ក្នុងវីដេអូ។"
+        self.assertEqual(cleaner.remove_boilerplate(text), text)
+
+    def test_translator_credit_line_removed(self):
+        counts = Counter()
+        text = "ប្រយោគ។\nប្រែសម្រួលដោយ ភី សុភាដា\nប្រែសម្រួលដោយលោក ឈឹម សុមេធ៕"
+        self.assertEqual(cleaner.remove_boilerplate(text, counts), "ប្រយោគ។")
+        self.assertEqual(counts["translator-credit"], 2)
+
+    def test_translator_credit_after_sentence_end_removed(self):
+        text = "ប្រយោគចុងក្រោយ»៕ ប្រែសម្រួលដោយ សឹង សុផាត"
+        self.assertEqual(cleaner.remove_boilerplate(text), "ប្រយោគចុងក្រោយ»៕")
+
+    def test_translator_phrase_inside_sentence_kept(self):
+        text = "លោកបាននិយាយដោយត្រូវបានប្រែសម្រួលដោយអ្នកបកប្រែថា ល្អ។"
+        self.assertEqual(cleaner.remove_boilerplate(text), text)
+
+
+class JoinLinesTests(unittest.TestCase):
+    # A broken line with more than 40 Khmer characters.
+    LONG = "ប្រជាពលរដ្ឋខ្មែររាប់ពាន់នាក់នៅក្នុងខេត្តសៀមរាបនិងខេត្តបាត់ដំបង"
+    SHORT = "ការបារម្ភពីព័ត៌មានសម្ងាត់"  # heading-like: 10-39 Khmer characters
+
+    def test_line_lengths_used_by_tests(self):
+        self.assertGreaterEqual(cleaner.khmer_chars(self.LONG), 40)
+        self.assertTrue(10 <= cleaner.khmer_chars(self.SHORT) < 40)
+
+    def test_broken_sentence_joined(self):
+        counts = Counter()
+        text = self.LONG + "\nបានចូលរួម។\nប្រយោគថ្មី។"
+        self.assertEqual(cleaner.join_lines(text, counts), self.LONG + " បានចូលរួម។\nប្រយោគថ្មី។")
+        self.assertEqual(counts["joined-long"], 1)
+
+    def test_colon_line_joined_to_quote(self):
+        counts = Counter()
+        text = "ប្រយោគមុន។\nលោកថា៖\n«យើងនឹងទៅ។»"
+        self.assertEqual(cleaner.join_lines(text, counts), "ប្រយោគមុន។\nលោកថា៖ «យើងនឹងទៅ។»")
+        self.assertEqual(counts["joined-colon"], 1)
+
+    def test_lines_ending_a_sentence_not_joined(self):
+        text = "ក។\nខ៕\nគ៚\nឃ?\nង!\nច។»\nឆ"
+        self.assertEqual(cleaner.join_lines(text), text)
+
+    def test_several_lines_joined(self):
+        text = self.LONG + "\n" + self.SHORT + "\nនិងបន្តទៀត។\nឃ"
+        self.assertEqual(cleaner.join_lines(text), self.LONG + " " + self.SHORT + " និងបន្តទៀត។\nឃ")
+
+    # Fix 2: fewer than 10 Khmer characters -> not joined.
+    def test_short_line_not_joined(self):
+        counts = Counter()
+        text = "ប្រយោគមុន។\nVOA News\n" + self.LONG + "។"
+        self.assertEqual(cleaner.join_lines(text, counts), text)
+        self.assertEqual(counts["kept-short-line"], 1)
+
+    def test_short_line_is_dropped_in_records(self):
+        record = {"id": "1", "text": "ថ្ងៃទី១\n" + self.LONG + "។"}
+        texts = [r["text"] for r in cleaner.sentence_records(record, "x")]
+        self.assertEqual(texts, [self.LONG + "។"])
+
+    # Fix 3: a short line that starts a paragraph is a heading -> not joined.
+    def test_heading_after_sentence_end_not_joined(self):
+        counts = Counter()
+        text = "ប្រយោគមុន។\n" + self.SHORT + "\n" + self.LONG + "។"
+        self.assertEqual(cleaner.join_lines(text, counts), text)
+        self.assertEqual(counts["kept-heading"], 1)
+
+    def test_heading_as_first_line_not_joined(self):
+        text = self.SHORT + "\n" + self.LONG + "។"
+        self.assertEqual(cleaner.join_lines(text), text)
+
+    def test_heading_after_another_heading_not_joined(self):
+        text = self.SHORT + "\n" + self.SHORT + "\n" + self.LONG + "។"
+        self.assertEqual(cleaner.join_lines(text), text)
+
+    def test_short_line_inside_broken_sentence_still_joined(self):
+        counts = Counter()
+        text = self.LONG + "\n" + self.SHORT + "\nបន្ត។"
+        self.assertEqual(cleaner.join_lines(text, counts), self.LONG + " " + self.SHORT + " បន្ត។")
+        self.assertEqual(counts["joined-short"], 1)
+
+    def test_short_colon_line_still_joined(self):
+        text = "ប្រយោគមុន។\nលោកថា៖\n«ល្អ។»"
+        self.assertEqual(cleaner.join_lines(text), "ប្រយោគមុន។\nលោកថា៖ «ល្អ។»")
+
+    def test_sentence_records_keep_broken_sentence_whole(self):
+        record = {"id": "1", "text": "លោកមានប្រសាសន៍ថា៖\n«យើងនឹងទៅផ្ទះវិញ។»\nប្រែសម្រួលដោយ ភី សុភាដា"}
+        texts = [r["text"] for r in cleaner.sentence_records(record, "x")]
+        self.assertEqual(texts, ["លោកមានប្រសាសន៍ថា៖ «យើងនឹងទៅផ្ទះវិញ។»"])
+
+
 class SentenceRecordTests(unittest.TestCase):
     RECORD = {
         "id": "42",

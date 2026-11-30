@@ -31,3 +31,5 @@ desktop.ini
 # Secrets
 .env
 tmp/
+# Local reports (contain article text)
+reports/
