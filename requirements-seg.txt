@@ -1,0 +1,8 @@
+# Word segmentation environment (.venv-seg), separate from .venv.
+# Needs the standard Windows Python (python.org / Python install manager),
+# not MSYS2 Python, because onnxruntime only ships pre-built Windows wheels.
+# Run scripts with PYTHONUTF8=1 (khmercut.nn reads its vocab file with the
+# default encoding and crashes on Windows otherwise).
+khmercut[nn]==0.2.0
+onnxruntime==1.32.0
+numpy==2.5.5

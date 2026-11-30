@@ -16,6 +16,10 @@ See `README.md` for usage of each script.
 - Tests: `.venv\Scripts\python.exe -m unittest discover -s tests -t .`
 - Clean all raw data: `.venv\Scripts\python.exe cleaner/clean_text.py`
 - Set `PYTHONIOENCODING=utf-8` when a script prints Khmer.
+- Word segmentation: `.venv-seg\Scripts\python.exe` (standard Windows
+  Python 3.14, not MSYS2; pinned in `requirements-seg.txt`:
+  khmercut[nn]==0.2.0, onnxruntime==1.32.0, numpy==2.5.5). Always set
+  `PYTHONUTF8=1` (khmercut.nn reads its vocab with the default encoding).
 
 ## Conventions
 
@@ -109,6 +113,31 @@ Done:
   (not rewritten, by decision).
 - README has a "Data versions" note (data-v1, data-v1.1) with
   `--revision` download commands.
+- Annotation samples (2026-11-30): `tools/sample_sentences.py` (seed 42,
+  20-400 characters, round-robin over all 484 articles) ->
+  `data/samples/pilot.jsonl` (60 sentences, 60 articles) and `main.jsonl`
+  (2,000; 325 articles give 4, 148 give 5, 11 give fewer).
+- Segmenter chosen (2026-11-30): khmercut neural (Apache-2.0), after comparing
+  9 variants on 30 pilot sentences (`reports/segmenter_compare.html`):
+  khmercut CRF/neural, khmer-nltk, khmer-segmenter (com/mor),
+  khmer-viterbi-segmenter (dictionary non-commercial), ICU (breaks unknown
+  names into syllables), khmersm (no licence, numpy<2 pin), khmer-nlp-kcc
+  (breaks Latin names into letters). `tools/segment.py` adds `tokens` and
+  `space_after` (pilot 35.2, main 32.2 tokens per sentence; all 2,060 rebuild
+  the original text exactly).
+- INCEpTION files (2026-11-30): `tools/to_inception.py` writes CoNLL-U to
+  `data/samples/inception/` (pilot.conllu, main_01..main_40.conllu, 50
+  sentences each, plus manifest.jsonl). `# sent_id` carries the sentence id;
+  SpaceAfter=No keeps the text. Tested with INCEpTION 42.1's own DKPro
+  ConllUReader/Writer (from the jar): ids, sentence text and token counts kept
+  60/60, document text = sentences one per line, export writes sent_id back.
+  Not yet tried in the INCEpTION web UI.
+- Hugging Face samples (2026-11-30): `samples/` (pilot.jsonl, main.jsonl,
+  *_tokens.jsonl, inception/*.conllu, inception/manifest.jsonl; 46 files)
+  uploaded in commit `5205eaf2`, tagged `samples-v1`; data card has an
+  "Annotation samples" section. Download only the INCEpTION files with
+  `hf download KhmerAnnotate/khmer-ner-raw --repo-type dataset --revision
+  samples-v1 --include "samples/inception/*" --local-dir data`.
 - Empty planned folders (`baseline/`, `checker/`, `guidelines/`) hold a
   `.gitkeep` so they exist on GitHub.
 
@@ -120,8 +149,5 @@ Open:
 - The subscript ដ/ត rule was written from memory of SIL's `khnormal` and is
   unverified (it made 1,401 changes on ODC text). The team must decide
   whether to keep it.
-- Word segmentation for word-by-word annotation (candidate: `khmer-nltk`;
-  zero-width spaces can mark word boundaries and are currently removed
-  unless `--keep-zwsp` is used).
 - The script that builds `reports/data_viewer.html` is not in the repo yet.
 - The spaced `។ ល។` variant is split wrongly.

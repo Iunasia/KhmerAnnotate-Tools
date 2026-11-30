@@ -52,6 +52,9 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
+Word segmentation uses a second environment, `.venv-seg`; see
+"Pick sentences and prepare them for INCEpTION" below.
+
 Before you collect, set the team's contact address. The collector sends it
 in its user agent so that site owners can reach us. Without it, the
 placeholder `khmerannotate-research@example.com` is sent. Do not write a real
@@ -280,6 +283,64 @@ python tools/lists.py              # counts
 python tools/lists.py --show a     # print one list
 python tools/build_check.py        # write reports/cleaner_check.html
 ```
+
+## Pick sentences and prepare them for INCEpTION
+
+These steps turn the cleaned sentences into files for the annotation tool
+INCEpTION. All output goes to `data/samples/` (not committed).
+
+### 1. Pick the sentences
+
+```powershell
+python tools/sample_sentences.py
+```
+
+It takes sentences of 20–400 characters, about 4 from every article (seed
+42), 2,060 in all, and splits them into `pilot.jsonl` (60 sentences, each
+from a different article) and `main.jsonl` (2,000). It prints the counts per
+year and per section.
+
+### 2. Split the sentences into words
+
+Words are split with **khmercut**, neural model (Apache-2.0). It needs its own
+environment, `.venv-seg`, made with the standard Windows Python (from
+python.org or the Python install manager), not MSYS2 Python, because
+onnxruntime only ships ready-made Windows packages. The versions are pinned in
+`requirements-seg.txt`.
+
+```powershell
+# once: create the environment (use your standard Windows python.exe)
+py -3.14 -m venv .venv-seg
+.venv-seg\Scripts\python.exe -m pip install -r requirements-seg.txt
+
+# every time: khmercut's neural model needs Python's UTF-8 mode on Windows
+$env:PYTHONUTF8 = "1"
+.venv-seg\Scripts\python.exe tools/segment.py
+```
+
+This writes `pilot_tokens.jsonl` and `main_tokens.jsonl`: every field is
+kept, and two are added, `tokens` (the words) and `space_after` (true when a
+space follows the word in the text). The script checks that the words give
+back the original sentence exactly, and stops with an error if one does not.
+
+### 3. Make the INCEpTION files
+
+```powershell
+python tools/to_inception.py
+```
+
+This writes `data/samples/inception/`: `pilot.conllu` (all 60 pilot
+sentences), `main_01.conllu` … `main_40.conllu` (50 sentences each) and
+`manifest.jsonl` (file, position, sentence id, article, URL, date and
+section for every sentence).
+
+The files are in **CoNLL-U** format. In INCEpTION, import them with the
+format "CoNLL-U". INCEpTION then keeps our words exactly (one word per line,
+no new splitting), does not add spaces inside Khmer text (`SpaceAfter=No`),
+and keeps each sentence's id (`# sent_id = voa_khmer_v1-…`), which it also
+writes back when you export as CoNLL-U. This was tested with INCEpTION 42.1's
+own CoNLL-U reader and writer. The plain-text "pretokenized" format was not
+used: it puts a space between every two words and cannot carry a sentence id.
 
 ## How the v1 data was made
 
