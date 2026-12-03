@@ -99,6 +99,32 @@ class ReaderTests(unittest.TestCase):
         self.assertTrue(any("stacked" in p for p in doc.problems))
         self.assertTrue(any("sub-token" in p for p in doc.problems))
 
+    def test_tsv_raw_reserved_characters(self):
+        # INCEpTION 42.x writes tokens unescaped: [ ] | * ; -> and backslashes appear as they are.
+        body = ("#Sentence.id=s1\n#Text=ក[x] p|q u\\v។\n"
+                "1-1\t0-2\tក[\t*[1]\tLOC[1]\t\n"
+                "1-2\t2-3\tx\t*[1]\tLOC[1]\t\n"
+                "1-3\t3-4\t]\t*[1]\tLOC[1]\t\n"
+                "1-4\t5-8\tp|q\t*\tORG\t\n"
+                "1-5\t9-12\tu\\v\t_\t_\t\n"
+                "1-6\t12-13\t។\t_\t_\t")
+        with tempfile.TemporaryDirectory() as d:
+            doc = read_export(write(d, "x.tsv", TSV_HEAD + body))
+        s = doc.sentences[0]
+        self.assertEqual(s.tokens, ["ក[", "x", "]", "p|q", "u\\v", "។"])
+        self.assertEqual(s.tags, ["B-LOC", "I-LOC", "I-LOC", "B-ORG", "O", "O"])
+        self.assertEqual(s.text, "ក[x] p|q u\\v។")
+
+    def test_tsv_adjacent_spans_same_label(self):
+        # Two one-token LOC spans have no [n]; a multi-token span has one id.
+        body = ("#Text=ក ខ គ ឃ ង\n"
+                "1-1\t0-1\tក\t*\tLOC\t\n1-2\t2-3\tខ\t*\tLOC\t\n"
+                "1-3\t4-5\tគ\t*[7]\tPER[7]\t\n1-4\t6-7\tឃ\t*[7]\tPER[7]\t\n"
+                "1-5\t8-9\tង\t*[8]\tPER[8]\t\n1-6\t9-10\tច\t*[8]\tPER[8]\t")
+        with tempfile.TemporaryDirectory() as d:
+            doc = read_export(write(d, "x.tsv", TSV_HEAD + body))
+        self.assertEqual(doc.sentences[0].tags, ["B-LOC", "B-LOC", "B-PER", "I-PER", "B-PER", "I-PER"])
+
     def test_tsv_multiline_text(self):
         body = "#Text=ក\n#Text=ខ\n1-1\t0-1\tក\t*\tLOC\t\n1-2\t2-3\tខ\t_\t_\t\n"
         with tempfile.TemporaryDirectory() as d:

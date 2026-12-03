@@ -87,7 +87,7 @@ Done:
   (gitignored) with list g (30 random sentences from 2010-2013 and 30 from
   2020-2025, seed 42).
 - Tests: `tests/test_collectors.py` (VOA), `tests/test_cleaner.py`
-  (120 tests pass, incl. `tests/test_checker.py`).
+  (122 tests pass, incl. `tests/test_checker.py`).
 - v1 data (2026-11-30): `data/raw/voa_khmer/voa_khmer_v1.jsonl` (484 Khmer
   articles, 2010-2025, 33 sections, top-up run with seed 43; renamed from
   `voa_khmer_500.jsonl`) and `data/processed/voa_khmer_v1_sentences.jsonl`
@@ -158,6 +158,16 @@ Done:
   double files spread evenly), `dataset_stats.py`. Tests:
   `tests/test_checker.py` with synthetic fixtures in `tests/fixtures/checker/`
   made by INCEpTION 42.1's real exporters (`.gitattributes` keeps their bytes).
+- Checker stress test (2026-12-03, branch feature/checker): synthetic TSV 3
+  exports of all 41 real source files in the exact layout of a real 42.5
+  export (2 fake annotators, 3,414 spans, 385 planted changes) -> every tool
+  matched the planted results; all CLIs run in under 1 s. Real 42.5 pilot
+  export validated clean (sent_ids kept). INCEpTION writes TSV tokens and
+  #Text unescaped ([ ] | * -> raw), so the reader now unescapes only
+  reserved characters. Data issue found: 2 sample tokens still contain HTML
+  entities (&laquo; / &raquo;); the cleaner does not decode HTML entities.
+- Assignment plan for main_01..40 (6 annotators) is in reports/assignments.csv
+  (gitignored; made with checker/plan_assignments.py).
 - Empty planned folder `baseline/` holds a `.gitkeep` so it exists on GitHub.
 
 Open:

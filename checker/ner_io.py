@@ -82,10 +82,13 @@ _TSV_ESCAPES = {"t": "\t", "n": "\n", "r": "\r"}
 
 
 def _tsv_unescape(value: str) -> str:
+    """Undo TSV escaping of reserved characters (\\, [, ], |, _, ->, ;, *, tab,
+    newline, CR). INCEpTION 42.x actually writes tokens and #Text unescaped, so
+    any other backslash is kept as it is."""
     def repl(m: re.Match) -> str:
         s = m.group(1)
         return _TSV_ESCAPES.get(s, s)
-    return re.sub(r"\\(->|.)", repl, value)
+    return re.sub(r"\\(->|[\\\[\]|_;*tnr])", repl, value)
 
 
 def _tsv_split(value: str, sep: str) -> list[str]:
