@@ -1,0 +1,47 @@
+# sent_id = fx-0001
+# text = លោក កឹម សុខា បានជួបជាមួយ ក្រសួងសុខាភិបាល។
+1	លោក	_	_	_	_	_	_	_	_	O
+2	កឹម	_	_	_	_	_	_	_	_	B-PER
+3	សុខា	_	_	_	_	_	_	_	_	I-PER
+4	បាន	_	_	_	_	_	_	_	SpaceAfter=No	O
+5	ជួប	_	_	_	_	_	_	_	SpaceAfter=No	O
+6	ជាមួយ	_	_	_	_	_	_	_	_	O
+7	ក្រសួង	_	_	_	_	_	_	_	SpaceAfter=No	B-ORG
+8	សុខាភិបាល	_	_	_	_	_	_	_	SpaceAfter=No	I-ORG
+9	។	_	_	_	_	_	_	_	_	O
+
+# sent_id = fx-0002
+# text = ភ្លៀងធ្លាក់ខ្លាំងនៅខេត្តសៀមរាប និងប្រទេសថៃ។
+1	ភ្លៀង	_	_	_	_	_	_	_	SpaceAfter=No	O
+2	ធ្លាក់	_	_	_	_	_	_	_	SpaceAfter=No	O
+3	ខ្លាំង	_	_	_	_	_	_	_	SpaceAfter=No	O
+4	នៅ	_	_	_	_	_	_	_	SpaceAfter=No	O
+5	ខេត្ត	_	_	_	_	_	_	_	SpaceAfter=No	O
+6	សៀមរាប	_	_	_	_	_	_	_	_	B-LOC
+7	និង	_	_	_	_	_	_	_	SpaceAfter=No	O
+8	ប្រទេស	_	_	_	_	_	_	_	SpaceAfter=No	O
+9	ថៃ	_	_	_	_	_	_	_	SpaceAfter=No	B-LOC
+10	។	_	_	_	_	_	_	_	_	O
+
+# sent_id = fx-0003
+# text = «ភ្នំពេញ» គឺជារាជធានីនៃកម្ពុជា។
+1	«	_	_	_	_	_	_	_	SpaceAfter=No	O
+2	ភ្នំពេញ	_	_	_	_	_	_	_	SpaceAfter=No	B-LOC
+3	»	_	_	_	_	_	_	_	_	O
+4	គឺជា	_	_	_	_	_	_	_	SpaceAfter=No	O
+5	រាជធានី	_	_	_	_	_	_	_	SpaceAfter=No	O
+6	នៃ	_	_	_	_	_	_	_	SpaceAfter=No	O
+7	កម្ពុជា	_	_	_	_	_	_	_	SpaceAfter=No	B-LOC
+8	។	_	_	_	_	_	_	_	_	O
+
+# sent_id = fx-0004
+# text = Mark Harmon បានទៅទន្លេសាប ជាមួយ VOA។
+1	Mark	_	_	_	_	_	_	_	_	B-PER
+2	Harmon	_	_	_	_	_	_	_	_	I-PER
+3	បាន	_	_	_	_	_	_	_	SpaceAfter=No	O
+4	ទៅ	_	_	_	_	_	_	_	SpaceAfter=No	O
+5	ទន្លេសាប	_	_	_	_	_	_	_	_	B-LOC
+6	ជាមួយ	_	_	_	_	_	_	_	_	O
+7	VOA	_	_	_	_	_	_	_	SpaceAfter=No	B-ORG
+8	។	_	_	_	_	_	_	_	_	O
+

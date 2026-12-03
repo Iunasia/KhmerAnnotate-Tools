@@ -8,7 +8,8 @@ See `README.md` for usage of each script.
 
 - Articles are split into sentences; annotation is done sentence by sentence.
 - Within a sentence, labels are applied word by word. Khmer has no spaces
-  between words, so a word-segmentation step is required (not built yet).
+  between words, so a word-segmentation step is required (built:
+  `tools/segment.py`, khmercut neural).
 
 ## Commands
 
@@ -86,7 +87,7 @@ Done:
   (gitignored) with list g (30 random sentences from 2010-2013 and 30 from
   2020-2025, seed 42).
 - Tests: `tests/test_collectors.py` (VOA), `tests/test_cleaner.py`
-  (93 tests pass).
+  (120 tests pass, incl. `tests/test_checker.py`).
 - v1 data (2026-11-30): `data/raw/voa_khmer/voa_khmer_v1.jsonl` (484 Khmer
   articles, 2010-2025, 33 sections, top-up run with seed 43; renamed from
   `voa_khmer_500.jsonl`) and `data/processed/voa_khmer_v1_sentences.jsonl`
@@ -142,8 +143,22 @@ Done:
   changed). Download only the INCEpTION files with
   `hf download KhmerAnnotate/khmer-ner-raw --repo-type dataset --revision
   samples-v1.1 --include "samples/inception/*" --local-dir data`.
-- Empty planned folders (`baseline/`, `checker/`, `guidelines/`) hold a
-  `.gitkeep` so they exist on GitHub.
+- Guideline v1: `guidelines/annotation_guideline_v1.md` (PER/LOC/ORG,
+  flat word-level IOB2, UNER-based; titles and location type words outside
+  spans, org type words inside).
+- `checker/` (2026-12-03): `ner_io.py` reads INCEpTION exports into
+  sentences (sent_id, tokens, IOB2 tags): WebAnno TSV 3 (keeps
+  `#Sentence.id`), CoNLL 2002 (space-separated, no ids; matched to the source
+  by order or text) and CoNLL-U with NER in MISC or an 11th column; fails if
+  there are no NER labels. INCEpTION 42.1's CoNLL-U exporter writes no NER
+  (checked in the jar), so export TSV 3 or CoNLL 2002. Tools:
+  `validate_export.py`, `agreement.py` (span P/R/F1, token kappa,
+  disagreements.csv), `label_checker.py` (word lists in
+  `checker/label_rules.toml`), `plan_assignments.py` (round-robin pairs, 4
+  double files spread evenly), `dataset_stats.py`. Tests:
+  `tests/test_checker.py` with synthetic fixtures in `tests/fixtures/checker/`
+  made by INCEpTION 42.1's real exporters (`.gitattributes` keeps their bytes).
+- Empty planned folder `baseline/` holds a `.gitkeep` so it exists on GitHub.
 
 Open:
 - 2010, 2011, 2013 and 2025 have few articles (7, 11, 3, 8).

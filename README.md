@@ -16,9 +16,9 @@ raw text      Unicode      label       QA and     XLM-R NER
 | Folder | Purpose | Status |
 |---|---|---|
 | `collector/` | Collect Khmer news text from VOA Khmer | Ready (484 raw articles collected) |
-| `cleaner/` | Clean hidden characters, fix Khmer typing order and vowel encoding, split sentences | In progress (word splitting not done yet) |
-| `guidelines/` | Khmer annotation rulebook | Planned |
-| `checker/` | Flag annotation mistakes and measure agreement | Planned |
+| `cleaner/` | Clean hidden characters, fix Khmer typing order and vowel encoding, split sentences | Ready (words are split by `tools/segment.py`) |
+| `guidelines/` | Khmer annotation rulebook | v1 written (`annotation_guideline_v1.md`) |
+| `checker/` | Flag annotation mistakes and measure agreement | Ready (see "Check annotations") |
 | `baseline/` | Baseline XLM-RoBERTa model | Planned |
 | `data/` | Local raw and processed data (not committed) | Shared on Hugging Face |
 
@@ -344,6 +344,84 @@ and keeps each sentence's id (`# sent_id = voa_khmer_v1-…`), which it also
 writes back when you export as CoNLL-U. This was tested with INCEpTION 42.1's
 own CoNLL-U reader and writer. The plain-text "pretokenized" format was not
 used: it puts a space between every two words and cannot carry a sentence id.
+
+## Check annotations (checker/)
+
+Tools for the annotation round in INCEpTION. Run them from the repository
+root with `.venv\Scripts\python.exe` (shown as `python` below). Each tool
+has `--help`. Reports go to `reports/` (not committed); the terminal shows
+Khmer as code points, so read the CSV files for the Khmer text.
+
+**Which export format.** In INCEpTION, export the annotated documents as
+**WebAnno TSV 3** (recommended: it keeps each sentence's id) or **CoNLL
+2002** (no ids; the tools match sentences to the source file by order or
+text). Do not use CoNLL-U: INCEpTION's CoNLL-U export does not contain named
+entities (checked with INCEpTION's own exporter). The tools also read
+CoNLL-U files that have the tag in MISC (`NER=B-PER`) or in an 11th column,
+for files converted elsewhere. Every tool stops with an error if a file has
+no NER labels.
+
+All tools read single files or folders. In a folder, files are matched by
+name up to the first dot, so `main_01.conllu.tsv` belongs to
+`data/samples/inception/main_01.conllu`.
+
+### Validate an export
+
+Compares an export with the `.conllu` file that was imported: missing or
+extra sentences, token differences, broken IOB2 (`I-` without `B-`) and
+labels other than PER, LOC, ORG. Exit code 1 if anything is wrong.
+
+```powershell
+python checker/validate_export.py exports/ann1/main_01.tsv --source data/samples/inception/main_01.conllu --csv reports/validate_main_01.csv
+```
+
+### Agreement between two annotators
+
+Span-level precision, recall and F1 per label (exact match, annotator A as
+reference) and token-level Cohen's kappa. Writes `disagreements.csv` for the
+guideline lead: one row per disagreement with the sentence, both
+annotators' spans and a type (missed, extra, boundary, label).
+
+```powershell
+python checker/agreement.py exports/ann1/main_06.tsv exports/ann2/main_06.tsv --names Dara Sophea
+python checker/agreement.py exports/ann1 exports/ann2 --source data/samples/inception --out reports/disagreements.csv
+```
+
+### Check labels against the guideline
+
+Flags PER spans that start with a title (លោក, ឯកឧត្តម, …), LOC spans that
+start with a location type word (ខេត្ត, ប្រទេស, …; except ទន្លេសាប), ORG
+spans with an organization type word (ក្រសួង, គណបក្ស, …) just outside, spans
+with quotes or punctuation at their edges, and strings labelled differently
+in different places (for review only). The word lists are in
+`checker/label_rules.toml`; the guideline lead can edit them.
+
+```powershell
+python checker/label_checker.py exports/ann1 exports/ann2 --source data/samples/inception --out reports/label_check.csv
+```
+
+### Plan the assignments
+
+Splits `main_01` … `main_40` over the annotators: 4 files are labelled by
+two annotators (each with a different pair), the other 36 by one annotator
+each (6 per person with 6 annotators). Writes `reports/assignments.csv` and
+prints a table.
+
+```powershell
+python checker/plan_assignments.py --annotators Dara Sophea Vanna Kosal Sreyna Piseth
+```
+
+### Dataset statistics
+
+Sentences, tokens, entities per label and average span length (in tokens),
+for the report. Run it on one annotation per sentence (the final files).
+
+```powershell
+python checker/dataset_stats.py exports/final --by-file --json reports/dataset_stats.json
+```
+
+The tests use small synthetic files in `tests/fixtures/checker/` (made with
+INCEpTION's own exporters; no real data).
 
 ## How the v1 data was made
 
