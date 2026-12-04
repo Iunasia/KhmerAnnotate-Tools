@@ -6,9 +6,12 @@ with flat whole-word IOB2 labels (`O`, `B-PER`, `I-PER`, `B-LOC`, `I-LOC`,
 
 ## Supported input formats (single file or folder)
 
-Works directly with the INCEpTION export formats validated by `checker/`:
+The baseline is trained on the frozen dataset v1: the curated main-set files,
+exported from INCEpTION as **WebAnno TSV 3** (the team's only export format)
+and split 80/10/10 by article. INCEpTION's CoNLL-U export has no NE labels, so
+it cannot be used. Formats 2–4 below are for files made some other way.
 
-1. **WebAnno TSV 3 (`.tsv`, recommended):** Reads INCEpTION's native TSV 3
+1. **WebAnno TSV 3 (`.tsv`, the team's format):** Reads INCEpTION's native TSV 3
    exports via `checker/ner_io.py` and keeps `#Sentence.id` (e.g.
    `voa_khmer_v1-7956321-0003`), automatically extracting the article ID so
    sentences from the same news story never leak across train/dev/test.
@@ -19,7 +22,8 @@ Works directly with the INCEpTION export formats validated by `checker/`:
 4. **Pre-tokenized JSONL (`.jsonl`):** `{"tokens": [...], "tags": [...], "doc_id": "..."}`.
 
 Both single files and folders (e.g. `exports/final/` containing `main_01.tsv`
-through `main_40.tsv`) are accepted.
+through `main_40.tsv`) are accepted. `exports/` and `outputs/` are gitignored:
+they hold real sentences, so never commit them.
 
 ## 1. Validate & create leak-free splits locally (no GPU or PyTorch required)
 

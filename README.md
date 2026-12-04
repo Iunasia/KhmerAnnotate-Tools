@@ -17,7 +17,7 @@ raw text      Unicode      label       QA and     XLM-R NER
 |---|---|---|
 | `collector/` | Collect Khmer news text from VOA Khmer | Ready (484 raw articles collected) |
 | `cleaner/` | Clean hidden characters, fix Khmer typing order and vowel encoding, split sentences | Ready (words are split by `tools/segment.py`) |
-| `guidelines/` | Khmer annotation rulebook | v1 written (`annotation_guideline_v1.md`) |
+| `guidelines/` | Khmer annotation rulebook | v2 is current (`annotation_guideline_v2.md`); v1 is kept only as the pre-pilot history |
 | `checker/` | Flag annotation mistakes and measure agreement | Ready (see "Check annotations") |
 | `baseline/` | Baseline XLM-RoBERTa NER model (TSV 3 / CoNLL-2002 train, eval, charts, HTML report) | Ready (see "Baseline XLM-R model") |
 | `data/` | Local raw and processed data (not committed) | Shared on Hugging Face |
@@ -32,11 +32,73 @@ Reuters, AFP) are not public domain and are skipped by the collector.
 
 Each article is split into sentences, and each sentence is annotated word by
 word with `PER`, `LOC`, `ORG` or no label. Khmer is written without spaces
-between words, so the text must also be split into words before annotation.
-That step is not built yet.
+between words, so the sentences are first split into words with
+`tools/segment.py` (see "Pick sentences and prepare them for INCEpTION").
+
+Follow the current guideline, `guidelines/annotation_guideline_v2.md`. The
+older `annotation_guideline_v1.md` is kept only as a record of the rules used
+before the pilot.
 
 `CLAUDE.md` holds the current state of the project (what is done and what is
 still open) and is updated after each piece of work.
+
+## Annotation plan
+
+### Pilot (done)
+
+Thearith and Rathana each labelled the same 60 pilot sentences. Span-level F1
+was 0.64 (PER 0.86, LOC 0.58, ORG 0.51) and token-level Cohen's kappa was
+0.76. Their disagreements led to guideline v2.
+
+### Main set
+
+2,000 sentences in 40 files of 50 sentences (`main_01` … `main_40`).
+36 files are labelled by one person. Files 37–40 are labelled by two people
+each, so that agreement can be measured.
+
+| Annotator | Own files | Double-labelled files |
+|---|---|---|
+| Thearith | main_01–06 | 37, 40 |
+| Darren | main_07–12 | 38, 39 |
+| Rathana | main_13–18 | 39 |
+| Sivming | main_19–24 | 38 |
+| Sousdey | main_25–30 | 40 |
+| Meas | main_31–36 | 37 |
+
+This split was made by hand. It is not the default split from
+`checker/plan_assignments.py`.
+
+### Steps
+
+1. **Warm-up.** Label the first 10 sentences of your first file. The lead
+   checks them before you go on.
+2. **Main labelling** in INCEpTION.
+3. **Export** each finished file as **WebAnno TSV 3**. (INCEpTION's CoNLL-U
+   export has no named-entity labels, so do not use it.)
+4. **Label checker** on all files (`checker/label_checker.py`).
+5. **Agreement** on the double-labelled files 37–40 (`checker/agreement.py`).
+6. **Curation** of the disagreements by the guideline lead.
+7. **Freeze dataset v1**, split 80/10/10 by article.
+8. **XLM-R baseline** (`baseline/`, trained on Google Colab).
+
+When you are not sure about a label, make your best guess and move on.
+Quality is checked after export (steps 4–6).
+
+### Tool
+
+INCEpTION 42.5 runs on the team's cloud server, which you reach over
+Tailscale. The server address is shared privately in the team chat.
+
+### Dates
+
+| Date | What |
+|---|---|
+| Mon 7 Dec 2026 | Labelling deadline |
+| Fri 11 Dec 2026 | Documents due |
+| Wed 16 Dec 2026 | Final presentation |
+
+`data/`, `reports/` and `exports/` are not committed (see `.gitignore`).
+They hold real sentences and annotations, so keep them out of Git.
 
 ## Setup
 
@@ -260,8 +322,9 @@ and `attribution` (when present), and `changed: true`.
 
 Not done yet:
 
-- Splitting sentences into words. Zero-width spaces in the raw text can mark
-  word boundaries, so use `--keep-zwsp` if you need them.
+- The cleaner does not split sentences into words; `tools/segment.py` does
+  that later (see below). Zero-width spaces in the raw text can mark word
+  boundaries, so use `--keep-zwsp` if you need them.
 - `។` inside a `«»` quote still ends a sentence, so a long quote becomes
   several sentences (for example `«…។` and `…»។`).
 - The subscript `ដ`/`ត` rule has not been checked against a reference yet.
@@ -340,10 +403,13 @@ section for every sentence).
 The files are in **CoNLL-U** format. In INCEpTION, import them with the
 format "CoNLL-U". INCEpTION then keeps our words exactly (one word per line,
 no new splitting), does not add spaces inside Khmer text (`SpaceAfter=No`),
-and keeps each sentence's id (`# sent_id = voa_khmer_v1-…`), which it also
-writes back when you export as CoNLL-U. This was tested with INCEpTION 42.1's
-own CoNLL-U reader and writer. The plain-text "pretokenized" format was not
-used: it puts a space between every two words and cannot carry a sentence id.
+and keeps each sentence's id (`# sent_id = voa_khmer_v1-…`). This was tested
+with INCEpTION 42.1's own CoNLL-U reader, and the pilot was labelled this way
+in INCEpTION 42.5. The plain-text "pretokenized" format was not used: it puts
+a space between every two words and cannot carry a sentence id.
+
+CoNLL-U is only the **import** format. Export the labelled files as **WebAnno
+TSV 3**: INCEpTION's CoNLL-U export has no named-entity labels.
 
 ## Check annotations (checker/)
 
@@ -353,13 +419,12 @@ has `--help`. Reports go to `reports/` (not committed); the terminal shows
 Khmer as code points, so read the CSV files for the Khmer text.
 
 **Which export format.** In INCEpTION, export the annotated documents as
-**WebAnno TSV 3** (recommended: it keeps each sentence's id) or **CoNLL
-2002** (no ids; the tools match sentences to the source file by order or
-text). Do not use CoNLL-U: INCEpTION's CoNLL-U export does not contain named
-entities (checked with INCEpTION's own exporter). The tools also read
-CoNLL-U files that have the tag in MISC (`NER=B-PER`) or in an 11th column,
-for files converted elsewhere. Every tool stops with an error if a file has
-no NER labels.
+**WebAnno TSV 3** only. It keeps each sentence's id. Do not use CoNLL-U:
+INCEpTION's CoNLL-U export does not contain named entities (checked with
+INCEpTION's own exporter). For files made some other way, the tools can also
+read CoNLL 2002 (no ids; sentences are matched to the source file by order or
+text) and CoNLL-U files that have the tag in MISC (`NER=B-PER`) or in an 11th
+column. Every tool stops with an error if a file has no NER labels.
 
 All tools read single files or folders. In a folder, files are matched by
 name up to the first dot, so `main_01.conllu.tsv` belongs to
@@ -407,6 +472,9 @@ two annotators (each with a different pair), the other 36 by one annotator
 each (6 per person with 6 annotators). Writes `reports/assignments.csv` and
 prints a table.
 
+The team did **not** use this script's default split for the main set. The
+split was made by hand; see "Annotation plan" above for the one in use.
+
 ```powershell
 python checker/plan_assignments.py --annotators Dara Sophea Vanna Kosal Sreyna Piseth
 ```
@@ -425,10 +493,13 @@ INCEpTION's own exporters; no real data).
 
 ## Baseline XLM-R model (baseline/)
 
-Fine-tunes `xlm-roberta-base` (or `microsoft/mdeberta-v3-base`) on the curated
-INCEpTION exports. Reads **WebAnno TSV 3** (`.tsv`, recommended), **CoNLL-2002**
-(`.conll`, with `--source data/samples/inception` to keep article IDs),
-**CoNLL-U** with NER tags, or **JSONL**, as single files or whole folders.
+Fine-tunes `xlm-roberta-base` (or `microsoft/mdeberta-v3-base`) on the frozen
+dataset v1: the curated WebAnno TSV 3 exports, split 80/10/10 by article.
+Training runs on Google Colab. The scripts read **WebAnno TSV 3** (`.tsv`, the
+team's export format), and also **CoNLL-2002** (`.conll`, with
+`--source data/samples/inception` to keep article IDs), **CoNLL-U** with NER
+tags, or **JSONL** for files made some other way, as single files or whole
+folders.
 
 ```powershell
 # 1. Validate labels and build leak-free 80/10/10 article splits locally (no PyTorch needed)

@@ -24,8 +24,12 @@ See `README.md` for usage of each script.
 
 ## Conventions
 
-- `data/` is never committed (publisher licences). Raw data is shared through
-  the private Hugging Face dataset `KhmerAnnotate/khmer-ner-raw`.
+- `data/`, `reports/` and `exports/` are never committed (publisher licences,
+  real sentences and annotations); keep them in `.gitignore`. Raw data is
+  shared through the private Hugging Face dataset `KhmerAnnotate/khmer-ner-raw`.
+- The repo is public: never write IP addresses, server passwords, emails,
+  tokens, invite links or real VOA sentences into any file. For the INCEpTION
+  server, write "address shared privately in the team chat".
 - RFA is not a source: its terms forbid automated collection. Do not re-add it.
 - In source code, write invisible and combining-only characters as `\uXXXX`
   escapes, never as literal characters.
@@ -39,6 +43,27 @@ Last updated: 2026-12-04
 
 v1 uses VOA only. Wikipedia and ODC scrapers are kept on branch
 future/other-sources (not used in v1).
+
+Current plan (main labelling):
+- Guideline: `guidelines/annotation_guideline_v2.md` is current; v1 is kept
+  only as the pre-pilot history.
+- Pilot (done): 60 sentences, labelled by Thearith and Rathana. Span F1 0.64
+  (PER 0.86, LOC 0.58, ORG 0.51), token kappa 0.76; this led to v2.
+- Main set: 2,000 sentences in 40 files of 50 (main_01-main_40); 36 files
+  single-labelled, files 37-40 double-labelled for agreement. Thearith
+  01-06 + 37, 40; Darren 07-12 + 38, 39; Rathana 13-18 + 39; Sivming
+  19-24 + 38; Sousdey 25-30 + 40; Meas 31-36 + 37. This split was made by
+  hand; `checker/plan_assignments.py`'s default split was NOT used.
+- Workflow: 10-sentence warm-up (checked by the lead) -> main labelling in
+  INCEpTION -> export -> label checker on all files -> agreement on 37-40 ->
+  curation by the guideline lead -> freeze dataset v1 (80/10/10 by article)
+  -> XLM-R baseline (`baseline/`, trained on Colab).
+- Uncertain labels: best guess and move on; quality is checked after export.
+- Tool: INCEpTION 42.5 on the team's cloud server, reached over Tailscale
+  (address shared privately in the team chat). Export format: WebAnno TSV 3
+  only (CoNLL-U export has no NE labels).
+- Dates: labelling deadline Mon 7 Dec 2026; documents due Fri 11 Dec;
+  final presentation Wed 16 Dec.
 
 Done:
 - VOA collector (`collector/voa_khmer_scraper.py`). The Wikipedia and ODC
@@ -133,8 +158,9 @@ Done:
   sentences each, plus manifest.jsonl). `# sent_id` carries the sentence id;
   SpaceAfter=No keeps the text. Tested with INCEpTION 42.1's own DKPro
   ConllUReader/Writer (from the jar): ids, sentence text and token counts kept
-  60/60, document text = sentences one per line, export writes sent_id back.
-  Not yet tried in the INCEpTION web UI.
+  60/60, document text = sentences one per line. CoNLL-U is the import
+  format only; the pilot was labelled this way in INCEpTION 42.5 and exported
+  as WebAnno TSV 3.
 - Hugging Face samples (2026-11-30): `samples/` (pilot.jsonl, main.jsonl,
   *_tokens.jsonl, inception/*.conllu, inception/manifest.jsonl; 46 files)
   uploaded in commit `5205eaf2`, tagged `samples-v1`; data card has an
@@ -145,20 +171,26 @@ Done:
   samples-v1.1 --include "samples/inception/*" --local-dir data`.
 - Guideline v1: `guidelines/annotation_guideline_v1.md` (PER/LOC/ORG,
   flat word-level IOB2, UNER-based; titles and location type words outside
-  spans, org type words inside).
+  spans, org type words inside). Pre-pilot; kept only as history.
+- Guideline v2 (2026-12-04): `guidelines/annotation_guideline_v2.md`, the
+  current version. Written after the pilot: places are always LOC (label by
+  type, not role), a longer never-label list, name + translation/acronym =
+  two spans, a warm-up check, best guess and move on when unsure. Its examples
+  were cut so that none matches a real VOA sentence.
 - `checker/` (2026-12-03): `ner_io.py` reads INCEpTION exports into
   sentences (sent_id, tokens, IOB2 tags): WebAnno TSV 3 (keeps
   `#Sentence.id`), CoNLL 2002 (space-separated, no ids; matched to the source
   by order or text) and CoNLL-U with NER in MISC or an 11th column; fails if
   there are no NER labels. INCEpTION 42.1's CoNLL-U exporter writes no NER
-  (checked in the jar), so export TSV 3 or CoNLL 2002. Tools:
+  (checked in the jar), so the team exports WebAnno TSV 3 only (CoNLL 2002 is
+  still read, for files made elsewhere). Tools:
   `validate_export.py`, `agreement.py` (span P/R/F1, token kappa,
   disagreements.csv), `label_checker.py` (word lists in
   `checker/label_rules.toml`), `plan_assignments.py` (round-robin pairs, 4
   double files spread evenly), `dataset_stats.py`. Tests:
   `tests/test_checker.py` with synthetic fixtures in `tests/fixtures/checker/`
   made by INCEpTION 42.1's real exporters (`.gitattributes` keeps their bytes).
-- Checker stress test (2026-12-03, branch feature/checker): synthetic TSV 3
+- Checker stress test (2026-12-03): synthetic TSV 3
   exports of all 41 real source files in the exact layout of a real 42.5
   export (2 fake annotators, 3,414 spans, 385 planted changes) -> every tool
   matched the planted results; all CLIs run in under 1 s. Real 42.5 pilot
@@ -166,8 +198,13 @@ Done:
   #Text unescaped ([ ] | * -> raw), so the reader now unescapes only
   reserved characters. Data issue found: 2 sample tokens still contain HTML
   entities (&laquo; / &raquo;); the cleaner does not decode HTML entities.
-- Assignment plan for main_01..40 (6 annotators) is in reports/assignments.csv
-  (gitignored; made with checker/plan_assignments.py).
+- Assignment plan for main_01..40 (6 annotators): made by hand (see "Current
+  plan" above). The default split from `checker/plan_assignments.py` was not
+  used.
+- Pilot agreement (2026-12-04): Thearith vs Rathana on pilot.conllu, span F1
+  0.64, token kappa 0.76, 63 disagreements (missed 24, extra 8, boundary 17,
+  label 14). Reports in `reports/` (gitignored).
+- `exports/` added to `.gitignore` (2026-12-04).
 - `baseline/` (2026-12-04, merged to main): XLM-RoBERTa NER pipeline
   (`data.py`, `metrics.py`, `train_xlmr.py`, `evaluate.py`, `predict.py`,
   `requirements-baseline.txt`, `README.md`). Reads WebAnno TSV 3, CoNLL-2002
