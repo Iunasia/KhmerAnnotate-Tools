@@ -168,7 +168,7 @@ Done:
   entities (&laquo; / &raquo;); the cleaner does not decode HTML entities.
 - Assignment plan for main_01..40 (6 annotators) is in reports/assignments.csv
   (gitignored; made with checker/plan_assignments.py).
-- `baseline/` (2026-12-04, branch feat/xlmr-model): XLM-RoBERTa NER pipeline
+- `baseline/` (2026-12-04, merged to main): XLM-RoBERTa NER pipeline
   (`data.py`, `metrics.py`, `train_xlmr.py`, `evaluate.py`, `predict.py`,
   `requirements-baseline.txt`, `README.md`). Reads WebAnno TSV 3, CoNLL-2002
   (with optional `--source` `.conllu`), CoNLL-U, JSONL, or folders directly
