@@ -1,5 +1,7 @@
 # --- Data: scraped/raw/processed text never goes into git ---
 data/*
+# INCEpTION exports (real annotated sentences)
+exports/
 
 # Model weights / training outputs
 *.bin
