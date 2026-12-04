@@ -35,7 +35,7 @@ See `README.md` for usage of each script.
 
 ## Current state (update this section after each piece of work)
 
-Last updated: 2026-11-30
+Last updated: 2026-12-04
 
 v1 uses VOA only. Wikipedia and ODC scrapers are kept on branch
 future/other-sources (not used in v1).
@@ -86,8 +86,8 @@ Done:
   repeated 3+ times, over 30% Latin) and `reports/cleaner_check.html`
   (gitignored) with list g (30 random sentences from 2010-2013 and 30 from
   2020-2025, seed 42).
-- Tests: `tests/test_collectors.py` (VOA), `tests/test_cleaner.py`
-  (122 tests pass, incl. `tests/test_checker.py`).
+- Tests: `tests/test_collectors.py` (VOA), `tests/test_cleaner.py`,
+  `tests/test_checker.py`, `tests/test_baseline.py`.
 - v1 data (2026-11-30): `data/raw/voa_khmer/voa_khmer_v1.jsonl` (484 Khmer
   articles, 2010-2025, 33 sections, top-up run with seed 43; renamed from
   `voa_khmer_500.jsonl`) and `data/processed/voa_khmer_v1_sentences.jsonl`
@@ -168,7 +168,15 @@ Done:
   entities (&laquo; / &raquo;); the cleaner does not decode HTML entities.
 - Assignment plan for main_01..40 (6 annotators) is in reports/assignments.csv
   (gitignored; made with checker/plan_assignments.py).
-- Empty planned folder `baseline/` holds a `.gitkeep` so it exists on GitHub.
+- `baseline/` (2026-12-04, branch feat/xlmr-model): XLM-RoBERTa NER pipeline
+  (`data.py`, `metrics.py`, `train_xlmr.py`, `evaluate.py`, `predict.py`,
+  `requirements-baseline.txt`, `README.md`). Reads WebAnno TSV 3, CoNLL-2002
+  (with optional `--source` `.conllu`), CoNLL-U, JSONL, or folders directly
+  via `checker/ner_io.py`, derives article `doc_id` from `#Sentence.id` for
+  leak-free 80/10/10 splitting, aligns word IOB2 labels to subwords, computes
+  exact span P/R/F1 + error categories + UTF-8 HTML error report + 4x 300-DPI
+  charts, and supports local `--dry-run` without PyTorch. Tests in
+  `tests/test_baseline.py` (incl. real INCEpTION fixtures).
 
 Open:
 - 2010, 2011, 2013 and 2025 have few articles (7, 11, 3, 8).

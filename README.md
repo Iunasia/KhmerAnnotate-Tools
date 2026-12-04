@@ -19,7 +19,7 @@ raw text      Unicode      label       QA and     XLM-R NER
 | `cleaner/` | Clean hidden characters, fix Khmer typing order and vowel encoding, split sentences | Ready (words are split by `tools/segment.py`) |
 | `guidelines/` | Khmer annotation rulebook | v1 written (`annotation_guideline_v1.md`) |
 | `checker/` | Flag annotation mistakes and measure agreement | Ready (see "Check annotations") |
-| `baseline/` | Baseline XLM-RoBERTa model | Planned |
+| `baseline/` | Baseline XLM-RoBERTa NER model (TSV 3 / CoNLL-2002 train, eval, charts, HTML report) | Ready (see "Baseline XLM-R model") |
 | `data/` | Local raw and processed data (not committed) | Shared on Hugging Face |
 
 ## Data source
@@ -422,6 +422,28 @@ python checker/dataset_stats.py exports/final --by-file --json reports/dataset_s
 
 The tests use small synthetic files in `tests/fixtures/checker/` (made with
 INCEpTION's own exporters; no real data).
+
+## Baseline XLM-R model (baseline/)
+
+Fine-tunes `xlm-roberta-base` (or `microsoft/mdeberta-v3-base`) on the curated
+INCEpTION exports. Reads **WebAnno TSV 3** (`.tsv`, recommended), **CoNLL-2002**
+(`.conll`, with `--source data/samples/inception` to keep article IDs),
+**CoNLL-U** with NER tags, or **JSONL**, as single files or whole folders.
+
+```powershell
+# 1. Validate labels and build leak-free 80/10/10 article splits locally (no PyTorch needed)
+python baseline/train_xlmr.py --input exports/final --output-dir outputs/xlmr_baseline --dry-run
+
+# 2. Train on a GPU (e.g. Google Colab T4)
+pip install -r baseline/requirements-baseline.txt
+python baseline/train_xlmr.py --input exports/final --output-dir outputs/xlmr_baseline --epochs 8 --seed 42
+
+# 3. Generate metrics.json, UTF-8 Khmer error_report.html, and 4x 300-DPI PNG charts
+python baseline/evaluate.py --predictions outputs/xlmr_baseline/test_predictions.conll --history outputs/xlmr_baseline/training_history.json --output-dir outputs/xlmr_baseline/eval
+```
+
+See `baseline/README.md` for all options (`--model-name`, `--source`,
+`predict.py`).
 
 ## How the v1 data was made
 
