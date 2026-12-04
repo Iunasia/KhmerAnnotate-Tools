@@ -15,12 +15,18 @@ raw text      Unicode      label       QA and     XLM-R NER
 
 | Folder | Purpose | Status |
 |---|---|---|
-| `collector/` | Collect Khmer text from VOA, Wikipedia and ODC | Ready (250 raw articles collected) |
-| `cleaner/` | Clean hidden characters, fix Khmer typing order and vowel encoding, split sentences | In progress (word splitting not done yet) |
-| `guidelines/` | Khmer annotation rulebook | Planned |
-| `checker/` | Flag annotation mistakes and measure agreement | Planned |
-| `baseline/` | Baseline XLM-RoBERTa NER model (CoNLL-2002 train, eval, charts, HTML report) | Ready (waiting for annotated data) |
+| `collector/` | Collect Khmer news text from VOA Khmer | Ready (484 raw articles collected) |
+| `cleaner/` | Clean hidden characters, fix Khmer typing order and vowel encoding, split sentences | Ready (words are split by `tools/segment.py`) |
+| `guidelines/` | Khmer annotation rulebook | v1 written (`annotation_guideline_v1.md`) |
+| `checker/` | Flag annotation mistakes and measure agreement | Ready (see "Check annotations") |
+| `baseline/` | Baseline XLM-RoBERTa NER model (TSV 3 / CoNLL-2002 train, eval, charts, HTML report) | Ready (see "Baseline XLM-R model") |
 | `data/` | Local raw and processed data (not committed) | Shared on Hugging Face |
+
+## Data source
+
+All text comes from **VOA Khmer** (khmer.voanews.com). Text produced by VOA
+is in the public domain; credit "VOA Khmer". Stories from wire services (AP,
+Reuters, AFP) are not public domain and are skipped by the collector.
 
 ## How we annotate
 
@@ -46,10 +52,22 @@ source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-Optionally set a contact address used in collector user agents:
+Word segmentation uses a second environment, `.venv-seg`; see
+"Pick sentences and prepare them for INCEpTION" below.
 
-```text
-KHMERANNOTATE_CONTACT_EMAIL=your-team@example.com
+Before you collect, set the team's contact address. The collector sends it
+in its user agent so that site owners can reach us. Without it, the
+placeholder `khmerannotate-research@example.com` is sent. Do not write a real
+address into the code; this repository is public.
+
+```powershell
+# Windows PowerShell (this session only)
+$env:KHMERANNOTATE_CONTACT_EMAIL = "your-team@example.com"
+```
+
+```bash
+# macOS / Linux
+export KHMERANNOTATE_CONTACT_EMAIL=your-team@example.com
 ```
 
 ## Get the shared raw data (team members)
@@ -61,20 +79,40 @@ Ask the project lead for an invite to the `KhmerAnnotate` organisation, then:
 ```powershell
 pip install huggingface_hub
 hf auth login        # choose "Log in with your browser" and grant access to KhmerAnnotate
-hf download KhmerAnnotate/khmer-ner-raw --repo-type dataset --local-dir data/raw
+hf download KhmerAnnotate/khmer-ner-raw --repo-type dataset --include "voa_khmer/*" --local-dir data/raw
+hf download KhmerAnnotate/khmer-ner-raw --repo-type dataset --include "processed/*" --local-dir data
+```
+
+### Data versions
+
+Each data version is tagged with the same name on Hugging Face and on GitHub
+(the code that made it).
+
+| Version | Change |
+|---|---|
+| `data-v1.1` (current) | Fixes 3 typos in the sentences file: a space after the subscript sign `្` that split a syllable in two. Same 484 articles and 10,476 sentences. |
+| `data-v1` | 484 articles, 10,476 sentences. |
+
+The commands above get the latest files. To get one fixed version, add
+`--revision` with its tag:
+
+```powershell
+hf download KhmerAnnotate/khmer-ner-raw --repo-type dataset --revision data-v1.1 --include "voa_khmer/*" --local-dir data/raw
+hf download KhmerAnnotate/khmer-ner-raw --repo-type dataset --revision data-v1.1 --include "processed/*" --local-dir data
 ```
 
 This puts the files where the scripts expect them:
 
-| File | Articles |
+| File | Contents |
 |---|---|
-| `data/raw/voa_khmer/voa_khmer.jsonl` | 200 VOA Khmer news articles (Jan–Mar 2025) |
-| `data/raw/wikipedia_km/wikipedia_km.jsonl` | 50 Khmer Wikipedia articles (random sample, seed 42) |
+| `data/raw/voa_khmer/voa_khmer_v1.jsonl` | 484 VOA Khmer news articles (2010–2025) |
+| `data/processed/voa_khmer_v1_sentences.jsonl` | The same articles cleaned and split into 10,476 sentences |
 
 To upload new or updated files (needs write access):
 
 ```powershell
-hf upload KhmerAnnotate/khmer-ner-raw data/raw . --repo-type dataset --include "*.jsonl"
+hf upload KhmerAnnotate/khmer-ner-raw data/raw/voa_khmer voa_khmer --repo-type dataset --include "*.jsonl"
+hf upload KhmerAnnotate/khmer-ner-raw data/processed processed --repo-type dataset --include "*.jsonl"
 ```
 
 **MSYS2 Python note:** `pip install huggingface_hub` fails there because its
@@ -89,8 +127,17 @@ On MSYS2 the `hf` command is in `.venv\bin\hf.exe`.
 
 ## Collect VOA Khmer news
 
-The VOA collector checks `robots.txt`, waits between requests, skips likely
-AP/Reuters/AFP material, and appends only URLs that are not already saved.
+The VOA collector checks `robots.txt`, waits between requests, and appends
+only URLs that are not already saved. It skips AP/Reuters/AFP material: a
+wire story (agency name in the author or the start of the text), an
+article whose last paragraphs name AP, AFP or Reuters (for example "some
+information in this report is from AP and Reuters"), or an article that
+cites one of them as a source anywhere in the text (for example "according
+to the AP report", "told the Associated Press" or "Reuters reported"). A
+bare mention of the name is not enough. It also skips articles
+that are not in Khmer: the "VOA Khmer in English" section, and any article
+whose text is less than 50% Khmer characters. Each saved article has a
+`section` field (for example politics or health), taken from the page.
 
 VOA Khmer stopped publishing on 15 March 2025, so category pages only show a
 limited set of old articles. Use `--source sitemap` to collect more.
@@ -106,115 +153,43 @@ python collector/voa_khmer_scraper.py --source sitemap --max 500 --delay 3
 python collector/voa_khmer_scraper.py --overwrite --max 50
 ```
 
-Output: `data/raw/voa_khmer/voa_khmer.jsonl`
+Output: `data/raw/voa_khmer/voa_khmer_v1.jsonl` (change it with `--out`).
+
+### Spread articles across years and sections
+
+`--spread` reads all of VOA Khmer's archive sitemaps (about 72,000 articles,
+2002–2025) and picks articles spread evenly over time, in a fixed random
+order set by `--seed`. These limits decide what is saved:
+
+| Option | Meaning |
+|---|---|
+| `--min-year 2010` | Skip articles published before 2010 |
+| `--max-per-year 40` | Save at most 40 articles per year |
+| `--max-per-section 80` | Save at most 80 articles per section |
+| `--exclude FILE ...` | Do not save URLs that are already in these files |
+| `--favour-economy` | Try economy/business links (found by words in the URL, such as "trade" or "garment") more often: about 25% of tried links (`--favour-share`) |
+
+```powershell
+python collector/voa_khmer_scraper.py --spread --max 500 --min-year 2010 `
+  --max-per-year 40 --max-per-section 80 --seed 42 `
+  --out data/raw/voa_khmer/voa_khmer_v1.jsonl
+```
+
+Articles already in the `--out` file count towards the limits, so a stopped
+run can be started again with the same command. Saved articles that are not
+in Khmer do not count. `--max` is the number of new articles to save in this
+run.
+
+To list saved articles that the wire check would now skip (nothing is
+changed):
+
+```powershell
+python collector/check_wire_credits.py data/raw/voa_khmer/voa_khmer_v1.jsonl
+```
 
 VOA-produced text is public domain, but third-party wire material is not. The
 automatic filter is a safeguard, not a legal guarantee; review records before
 publishing a dataset.
-
-## Collect Khmer Wikipedia text
-
-This collector downloads the official compressed Khmer Wikipedia dump and
-streams it, so the full dump is never loaded into memory.
-
-```bash
-# Download the dump and export 50 random articles (same 50 for the same seed)
-python collector/wikipedia_khmer_scraper.py --max 50 --sample --seed 42
-
-# Export the first 1,000 articles in dump order
-python collector/wikipedia_khmer_scraper.py --max 1000
-
-# Process a dump that is already on disk
-python collector/wikipedia_khmer_scraper.py --dump path/to/kmwiki.xml.bz2 --max 1000
-
-# Download without extracting articles yet
-python collector/wikipedia_khmer_scraper.py --download-only
-```
-
-By default, articles shorter than 1,500 characters after cleaning, or less
-than 50% Khmer script, are skipped (`--min-chars`, `--min-khmer`).
-
-Output: `data/raw/wikipedia_km/wikipedia_km.jsonl`
-
-Wikipedia is encyclopaedic text, not news. Keep its URL/title attribution and
-follow its CC BY-SA/GFDL requirements when releasing derived data.
-
-## Collect Open Development Cambodia (ODC) Khmer topic pages
-
-`collector/odc_khmer_scraper.py` collects ODC's own Khmer topic pages
-(`/km/topics/<slug>/`). It finds them from the Khmer topic index and ODC's
-topic sitemap, then follows sub-topic links found inside each page.
-
-Run from the repository root in PowerShell:
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-
-# Test run: save 5 pages
-python collector/odc_khmer_scraper.py --max 5
-
-# Full run (about 10-15 minutes; stop with Ctrl+C and re-run to resume)
-python collector/odc_khmer_scraper.py
-
-# Also collect /km/profiles/ pages that contain real prose
-python collector/odc_khmer_scraper.py --include-profiles
-
-# Re-parse the saved HTML after changing the extraction code (no network)
-python collector/odc_khmer_scraper.py --offline --overwrite
-```
-
-Output in `data/raw/odc_km/`:
-
-| File | Contents |
-|---|---|
-| `odc_km.jsonl` | One page per line: `url`, `title`, `date_published`, `last_updated`, `page_modified`, `categories`, `text`, `source` (`"ODC"`), `licence` (`"CC BY-SA 4.0"`), `attribution`, `scraped_at`, `changed` (`false`; set to `true` after sentence splitting) |
-| `skipped.jsonl` | Every skipped page or link with its reason (`robots`, `news-summary`, `pdf`, `non-khmer`, `excluded-section`, `excluded-subdomain`, `map-page`, `not-odc-original`, `third-party`, `too-short`, `download-failed`, ...) |
-| `html/` | Raw HTML of every downloaded page, so pages can be re-parsed offline |
-
-`text` keeps only the main Khmer prose: paragraphs and plain-text bullet
-points. The numbered reference list, footnote numbers, images, photo captions,
-tables, quotations, "related topics" link lists, menus and the footer are
-removed. Zero-width spaces are kept for the `cleaner/` step. `last_updated`
-comes from the page's own "បានធ្វើបច្ចុប្បន្នភាព" ("updated") note when it
-has one, otherwise from the date in the page header. `page_modified` is always
-the header date.
-
-Already-saved URLs and permanently skipped URLs are not fetched again, so the
-scraper can be stopped and resumed. Pages that failed to download are retried
-on the next run. `--overwrite` rewrites the JSONL files but keeps the saved HTML.
-
-### ODC licence rules (follow these)
-
-Based on ODC's [Terms of Use](https://opendevelopmentcambodia.net/terms-of-use/):
-
-1. Collect **only original content written by ODC** (CC BY-SA 4.0): topic
-   pages, plus profiles that contain real prose.
-2. **Skip news-summary posts.** They are copyrighted by their original sources
-   (e.g. Khmer Times, Phnom Penh Post). The scraper skips `/km/news/` and any
-   page whose WordPress post type is a news article or that names a news
-   source. It also skips anything marked as third-party content.
-3. **Skip PDFs and reports.** Some use CC BY-NC-SA, which must not be mixed in.
-   Announcements, updates, blog posts, map pages and the `data.`, `learn.` and
-   `archive.` subdomains are also skipped.
-4. **Respect robots.txt.** The scraper checks it before running and before
-   every page. ODC currently returns 404, which the robots.txt standard treats
-   as "everything allowed". If robots.txt cannot be reached, the scraper stops.
-5. **Scrape slowly.** One request at a time, at least 2 seconds apart (3 by
-   default), with a User-Agent naming the project and retries with backoff
-   (10 s, 30 s, 90 s). The ODC server is slow and sometimes returns HTTP 500
-   after rendering a full page; those pages are kept only if the article is
-   present.
-
-Every released record must keep this credit line:
-
-> Contains content from Open Development Cambodia (opendevelopmentcambodia.net),
-> licensed under CC BY-SA 4.0. Text was split into sentences and annotated.
-
-ODC's terms also ask for the specific page title and link. Each record's
-`attribution` field holds that, for example
-`"ជីវៈចម្រុះ" (https://opendevelopmentcambodia.net/km/topics/biodiversity/) by
-Open Development Cambodia (ODC), licensed under CC BY-SA 4.0`. Because of
-ShareAlike, data derived from ODC text must also be released under CC BY-SA 4.0.
 
 ## Clean the text and split it into sentences
 
@@ -226,36 +201,56 @@ per line, ready for annotation.
 python cleaner/clean_text.py
 
 # Clean one file
-python cleaner/clean_text.py --input data/raw/voa_khmer/voa_khmer.jsonl
+python cleaner/clean_text.py --input data/raw/voa_khmer/voa_khmer_v1.jsonl
 
 # Keep zero-width spaces as word-boundary hints
 python cleaner/clean_text.py --keep-zwsp
 ```
 
 Output: `data/processed/<name>_sentences.jsonl`, for example
-`data/processed/odc_km_sentences.jsonl`.
+`data/processed/voa_khmer_v1_sentences.jsonl`.
 
 What it does:
 
 1. Applies Unicode NFC normalisation.
-2. Removes hidden characters: zero-width spaces, byte-order marks, soft
-   hyphens, direction marks and control characters. Zero-width joiners and
-   non-joiners are kept only between two Khmer characters, where they change
-   how the text is drawn.
+2. Removes hidden characters: zero-width spaces, zero-width joiners,
+   byte-order marks, soft hyphens, direction marks and control characters.
+   Zero-width non-joiners are kept only between two Khmer characters, where
+   they change how the text is drawn.
 3. Turns unusual spaces (no-break, thin, tabs, ...) into a normal space and
    collapses repeated spaces.
 4. Fixes Khmer vowel encoding: a vowel typed as two parts (`េ` + `ី` for
    `ើ`, `េ` + `ា` for `ោ`) becomes the single correct character, and
    deprecated characters are replaced.
-5. Fixes Khmer typing order: the marks of each syllable are put in the
-   standard order (subscripts, register shifter, vowel, final signs), and a
+5. Fixes Khmer typing order: a space right after the subscript sign `្` is
+   removed (it splits one syllable in two), and the marks of each syllable
+   are put in the standard order (subscripts, register shifter, vowel, final signs), and a
    mark typed twice in a row is kept once. Subscript `ដ` and subscript `ត`
    look identical, so they are stored as `្ត`, except after `ណ` (`ណ្ដ`).
    After this, words that look the same are stored the same way.
-6. Splits each paragraph into sentences at `។`, `៕`, `៚`, `?` and `!`. The
-   abbreviation `។ល។` and Latin full stops do not end a sentence.
-7. Drops sentences with fewer than 10 Khmer characters (`--min-khmer`), such
-   as English-only lines.
+6. Removes VOA boilerplate: the call-in advert (phone, Facebook, e-mail),
+   "No media source currently available", "listen to the full programme…៖"
+   notices, translator credits (`ប្រែសម្រួលដោយ…`), bracketed bylines such as
+   "(name, Hello VOA, city, date)", "I <name> report as follows:", and
+   reporter sign-offs at the end of an article ("from <city>", "I <name>
+   VOA", "audio", "ស.រ.អា.", "<name> reported additionally"). A last
+   sentence ending with `៖` ("…as follows:") is dropped, because the audio
+   or video it introduced is not in the text.
+7. Joins lines that do not end a sentence: a line that does not end with
+   `។ ៕ ៚ ? !` is joined to the next one, so a sentence broken over two
+   lines, or "he said:" (`៖`) before a quote, stays whole. A short line
+   (under 40 Khmer characters) that starts a paragraph is a heading and is
+   not joined. In a hard-wrapped article (more than half of its lines do not
+   end a sentence), every such line is joined.
+8. Splits each paragraph into sentences at `។`, `៕`, `៚`, `?` and `!`. The
+   abbreviation `។ល។` and Latin full stops do not end a sentence, and `?`
+   or `!` inside a `«»` quote do not end it either (the sentence ends at the
+   closing `»` and the next end mark). A sentence may end with a closing
+   quote after its end mark, as in `។»`, `។”`, `?»` or `!»`.
+9. Drops sentences with fewer than 10 Khmer characters (`--min-khmer`), such
+   as English-only lines, and pieces that do not end with `។ ៕ ៚ ? !`
+   (headings, captions, photo-gallery links). Every output line is a
+   sentence.
 
 The script prints how many of each fix it made.
 
@@ -265,15 +260,235 @@ and `attribution` (when present), and `changed: true`.
 
 Not done yet:
 
-- Splitting sentences into words. The zero-width spaces in ODC text mark word
-  boundaries, so use `--keep-zwsp` if you need them.
-- The output still contains some lines that are not sentences (headings, date
-  lines, "source:" captions) and some repeated sentences.
+- Splitting sentences into words. Zero-width spaces in the raw text can mark
+  word boundaries, so use `--keep-zwsp` if you need them.
+- `។` inside a `«»` quote still ends a sentence, so a long quote becomes
+  several sentences (for example `«…។` and `…»។`).
 - The subscript `ដ`/`ត` rule has not been checked against a reference yet.
   Review it before relying on the output.
-- The cleaner has only been run on the ODC data so far.
 
 Run the tests with `python -m unittest discover -s tests -t .`.
+
+### Check the cleaned output
+
+`tools/lists.py` counts sentences that may need a look: no end mark,
+ending with `៖`, under 20 Khmer characters, over 400 characters, repeated 3
+or more times, and more than 30% Latin letters. `tools/build_check.py` puts
+these lists, plus 30 random sentences from 2010–2013 and 30 from 2020–2025,
+into `reports/cleaner_check.html` (not committed) so they can be read with
+the Khmer font.
+
+```powershell
+python tools/lists.py              # counts
+python tools/lists.py --show a     # print one list
+python tools/build_check.py        # write reports/cleaner_check.html
+```
+
+## Pick sentences and prepare them for INCEpTION
+
+These steps turn the cleaned sentences into files for the annotation tool
+INCEpTION. All output goes to `data/samples/` (not committed).
+
+### 1. Pick the sentences
+
+```powershell
+python tools/sample_sentences.py
+```
+
+It takes sentences of 20–400 characters, about 4 from every article (seed
+42), 2,060 in all, and splits them into `pilot.jsonl` (60 sentences, each
+from a different article) and `main.jsonl` (2,000). It prints the counts per
+year and per section.
+
+### 2. Split the sentences into words
+
+Words are split with **khmercut**, neural model (Apache-2.0). It needs its own
+environment, `.venv-seg`, made with the standard Windows Python (from
+python.org or the Python install manager), not MSYS2 Python, because
+onnxruntime only ships ready-made Windows packages. The versions are pinned in
+`requirements-seg.txt`.
+
+```powershell
+# once: create the environment (use your standard Windows python.exe)
+py -3.14 -m venv .venv-seg
+.venv-seg\Scripts\python.exe -m pip install -r requirements-seg.txt
+
+# every time: khmercut's neural model needs Python's UTF-8 mode on Windows
+$env:PYTHONUTF8 = "1"
+.venv-seg\Scripts\python.exe tools/segment.py
+```
+
+This writes `pilot_tokens.jsonl` and `main_tokens.jsonl`: every field is
+kept, and two are added, `tokens` (the words) and `space_after` (true when a
+space follows the word in the text). After khmercut it makes two fixes: the
+punctuation marks `។ ៕ ? ! « » " ( ) ៖` are always their own token, and
+digits written together are one token (`០០` + `៣` → `០០៣`). The script checks
+that the words give back the original sentence exactly, and stops with an
+error if one does not.
+
+### 3. Make the INCEpTION files
+
+```powershell
+python tools/to_inception.py
+```
+
+This writes `data/samples/inception/`: `pilot.conllu` (all 60 pilot
+sentences), `main_01.conllu` … `main_40.conllu` (50 sentences each) and
+`manifest.jsonl` (file, position, sentence id, article, URL, date and
+section for every sentence).
+
+The files are in **CoNLL-U** format. In INCEpTION, import them with the
+format "CoNLL-U". INCEpTION then keeps our words exactly (one word per line,
+no new splitting), does not add spaces inside Khmer text (`SpaceAfter=No`),
+and keeps each sentence's id (`# sent_id = voa_khmer_v1-…`), which it also
+writes back when you export as CoNLL-U. This was tested with INCEpTION 42.1's
+own CoNLL-U reader and writer. The plain-text "pretokenized" format was not
+used: it puts a space between every two words and cannot carry a sentence id.
+
+## Check annotations (checker/)
+
+Tools for the annotation round in INCEpTION. Run them from the repository
+root with `.venv\Scripts\python.exe` (shown as `python` below). Each tool
+has `--help`. Reports go to `reports/` (not committed); the terminal shows
+Khmer as code points, so read the CSV files for the Khmer text.
+
+**Which export format.** In INCEpTION, export the annotated documents as
+**WebAnno TSV 3** (recommended: it keeps each sentence's id) or **CoNLL
+2002** (no ids; the tools match sentences to the source file by order or
+text). Do not use CoNLL-U: INCEpTION's CoNLL-U export does not contain named
+entities (checked with INCEpTION's own exporter). The tools also read
+CoNLL-U files that have the tag in MISC (`NER=B-PER`) or in an 11th column,
+for files converted elsewhere. Every tool stops with an error if a file has
+no NER labels.
+
+All tools read single files or folders. In a folder, files are matched by
+name up to the first dot, so `main_01.conllu.tsv` belongs to
+`data/samples/inception/main_01.conllu`.
+
+### Validate an export
+
+Compares an export with the `.conllu` file that was imported: missing or
+extra sentences, token differences, broken IOB2 (`I-` without `B-`) and
+labels other than PER, LOC, ORG. Exit code 1 if anything is wrong.
+
+```powershell
+python checker/validate_export.py exports/ann1/main_01.tsv --source data/samples/inception/main_01.conllu --csv reports/validate_main_01.csv
+```
+
+### Agreement between two annotators
+
+Span-level precision, recall and F1 per label (exact match, annotator A as
+reference) and token-level Cohen's kappa. Writes `disagreements.csv` for the
+guideline lead: one row per disagreement with the sentence, both
+annotators' spans and a type (missed, extra, boundary, label).
+
+```powershell
+python checker/agreement.py exports/ann1/main_06.tsv exports/ann2/main_06.tsv --names Dara Sophea
+python checker/agreement.py exports/ann1 exports/ann2 --source data/samples/inception --out reports/disagreements.csv
+```
+
+### Check labels against the guideline
+
+Flags PER spans that start with a title (លោក, ឯកឧត្តម, …), LOC spans that
+start with a location type word (ខេត្ត, ប្រទេស, …; except ទន្លេសាប), ORG
+spans with an organization type word (ក្រសួង, គណបក្ស, …) just outside, spans
+with quotes or punctuation at their edges, and strings labelled differently
+in different places (for review only). The word lists are in
+`checker/label_rules.toml`; the guideline lead can edit them.
+
+```powershell
+python checker/label_checker.py exports/ann1 exports/ann2 --source data/samples/inception --out reports/label_check.csv
+```
+
+### Plan the assignments
+
+Splits `main_01` … `main_40` over the annotators: 4 files are labelled by
+two annotators (each with a different pair), the other 36 by one annotator
+each (6 per person with 6 annotators). Writes `reports/assignments.csv` and
+prints a table.
+
+```powershell
+python checker/plan_assignments.py --annotators Dara Sophea Vanna Kosal Sreyna Piseth
+```
+
+### Dataset statistics
+
+Sentences, tokens, entities per label and average span length (in tokens),
+for the report. Run it on one annotation per sentence (the final files).
+
+```powershell
+python checker/dataset_stats.py exports/final --by-file --json reports/dataset_stats.json
+```
+
+The tests use small synthetic files in `tests/fixtures/checker/` (made with
+INCEpTION's own exporters; no real data).
+
+## Baseline XLM-R model (baseline/)
+
+Fine-tunes `xlm-roberta-base` (or `microsoft/mdeberta-v3-base`) on the curated
+INCEpTION exports. Reads **WebAnno TSV 3** (`.tsv`, recommended), **CoNLL-2002**
+(`.conll`, with `--source data/samples/inception` to keep article IDs),
+**CoNLL-U** with NER tags, or **JSONL**, as single files or whole folders.
+
+```powershell
+# 1. Validate labels and build leak-free 80/10/10 article splits locally (no PyTorch needed)
+python baseline/train_xlmr.py --input exports/final --output-dir outputs/xlmr_baseline --dry-run
+
+# 2. Train on a GPU (e.g. Google Colab T4)
+pip install -r baseline/requirements-baseline.txt
+python baseline/train_xlmr.py --input exports/final --output-dir outputs/xlmr_baseline --epochs 8 --seed 42
+
+# 3. Generate metrics.json, UTF-8 Khmer error_report.html, and 4x 300-DPI PNG charts
+python baseline/evaluate.py --predictions outputs/xlmr_baseline/test_predictions.conll --history outputs/xlmr_baseline/training_history.json --output-dir outputs/xlmr_baseline/eval
+```
+
+See `baseline/README.md` for all options (`--model-name`, `--source`,
+`predict.py`).
+
+## How the v1 data was made
+
+These are the exact steps behind `voa_khmer_v1.jsonl` (484 articles) and
+`voa_khmer_v1_sentences.jsonl` (10,476 sentences). Run them from the
+repository root. The old 200-article file `voa_khmer.jsonl` is used only as
+an `--exclude` list; it now lives in `../khmerannotate_archive/`.
+
+```powershell
+$env:PYTHONIOENCODING = "utf-8"
+$old = "../khmerannotate_archive/data/raw/voa_khmer/voa_khmer.jsonl"
+
+# 1. First run: 500 articles (seed 42)
+.venv\Scripts\python.exe collector/voa_khmer_scraper.py --spread --max 500 --min-year 2010 `
+  --max-per-year 40 --max-per-section 80 --seed 42 `
+  --exclude $old --out data/raw/voa_khmer/voa_khmer_v1.jsonl
+
+# 2. Top-up: 82 more articles (seed 43, favour economy stories)
+.venv\Scripts\python.exe collector/voa_khmer_scraper.py --spread --favour-economy --max 82 `
+  --min-year 2010 --max-per-year 40 --max-per-section 80 --seed 43 `
+  --exclude $old --out data/raw/voa_khmer/voa_khmer_v1.jsonl
+
+# 3. Move non-Khmer and wire articles out; keep at most 500 (582 -> 484)
+.venv\Scripts\python.exe collector/finalise_raw.py data/raw/voa_khmer/voa_khmer_v1.jsonl `
+  --removed ../khmerannotate_archive/data/raw/voa_khmer/voa_khmer_removed.jsonl `
+  --keep 500 --seed 42
+
+# 4. Clean and split into sentences
+.venv\Scripts\python.exe cleaner/clean_text.py --input data/raw/voa_khmer/voa_khmer_v1.jsonl
+```
+
+Notes:
+
+- Step 1 ran before the scraper had its Khmer-only check, so it saved 80
+  articles from "VOA Khmer in English" and 2 that are under 50% Khmer.
+  Steps 1-2 also ran before the check for agencies cited as a source, so
+  they saved 16 articles that cite AP, AFP or Reuters. Step 3 moved all 98
+  to the `--removed` file. The scraper now skips both kinds while
+  collecting, so a new run of steps 1-2 would save other articles in their
+  place and give a different set.
+- `finalise_raw.py` never deletes: moved articles are appended to the
+  `--removed` file. If more than `--keep` Khmer articles remain, it picks
+  them at random with `--seed` and keeps their original order.
+- A new run depends on the VOA website staying the same. The files on
+  Hugging Face are the reference copy.
 
 ## JSONL format
 

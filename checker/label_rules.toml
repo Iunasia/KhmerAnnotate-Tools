@@ -1,0 +1,32 @@
+# Word lists for checker/label_checker.py, taken from
+# guidelines/annotation_guideline_v1.md. The guideline lead can edit them:
+# one quoted word per item, separated by commas. Lines starting with # are
+# comments. Spelling differences in how Khmer is typed do not matter: words
+# are normalised the same way as the cleaner does before comparing.
+
+# Labels allowed in the corpus.
+labels = ["PER", "LOC", "ORG"]
+
+# 4.1 Titles and honorifics: a PER span must not start with one of these.
+titles = [
+  "លោក", "លោកស្រី", "អ្នកស្រី", "កញ្ញា", "ឯកឧត្តម", "សម្តេច", "សម្តេចតេជោ",
+  "សម្តេចមហាបវរធិបតី", "លោកជំទាវ", "ព្រះករុណា", "ព្រះបាទសម្តេចព្រះបរមនាថ",
+  "បណ្ឌិត", "វេជ្ជបណ្ឌិត", "នាយករដ្ឋមន្ត្រី", "រដ្ឋមន្ត្រី", "ប្រធាន",
+  "ប្រធានាធិបតី", "អភិបាល",
+]
+
+# 4.2 Location type words: a LOC span must not start with one of these ...
+location_type_words = [
+  "ប្រទេស", "ខេត្ត", "ក្រុង", "ទីក្រុង", "ស្រុក", "ខណ្ឌ", "ឃុំ", "សង្កាត់", "ភូមិ", "ទន្លេ",
+]
+# ... unless the name is not used without the type word (exceptions).
+location_exceptions = ["ទន្លេសាប"]
+
+# 4.3 Organization type words belong INSIDE an ORG span: flag ORG spans where
+# one of these is the word just before the span.
+org_type_words = [
+  "ក្រសួង", "គណបក្ស", "ក្រុមហ៊ុន", "អង្គការ", "ធនាគារ", "សាកលវិទ្យាល័យ", "តុលាការ",
+]
+
+# 3.2 Punctuation and quotation marks that must not be at the edge of a span.
+edge_punctuation = ["«", "»", "\"", "“", "”", "'", "(", ")", "[", "]", "។", "៕", "៖", ",", "!", "?", ":", "-"]

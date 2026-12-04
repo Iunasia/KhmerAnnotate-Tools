@@ -8,7 +8,8 @@ See `README.md` for usage of each script.
 
 - Articles are split into sentences; annotation is done sentence by sentence.
 - Within a sentence, labels are applied word by word. Khmer has no spaces
-  between words, so a word-segmentation step is required (not built yet).
+  between words, so a word-segmentation step is required (built:
+  `tools/segment.py`, khmercut neural).
 
 ## Commands
 
@@ -16,6 +17,10 @@ See `README.md` for usage of each script.
 - Tests: `.venv\Scripts\python.exe -m unittest discover -s tests -t .`
 - Clean all raw data: `.venv\Scripts\python.exe cleaner/clean_text.py`
 - Set `PYTHONIOENCODING=utf-8` when a script prints Khmer.
+- Word segmentation: `.venv-seg\Scripts\python.exe` (standard Windows
+  Python 3.14, not MSYS2; pinned in `requirements-seg.txt`:
+  khmercut[nn]==0.2.0, onnxruntime==1.32.0, numpy==2.5.5). Always set
+  `PYTHONUTF8=1` (khmercut.nn reads its vocab with the default encoding).
 
 ## Conventions
 
@@ -30,41 +35,156 @@ See `README.md` for usage of each script.
 
 ## Current state (update this section after each piece of work)
 
-Last updated: 2026-11-28
+Last updated: 2026-12-04
+
+v1 uses VOA only. Wikipedia and ODC scrapers are kept on branch
+future/other-sources (not used in v1).
 
 Done:
-- Collectors for VOA, Wikipedia (with `--sample`/`--seed` and filters) and ODC.
-- `cleaner/clean_text.py`: removes hidden characters, normalises spaces,
-  fixes Khmer typing order and vowel encoding, removes repeated marks, stores
-  subscript ដ/ត one way (`្ត`, except `្ដ` after `ណ`), splits sentences at
-  `។ ៕ ៚ ? !`, drops sentences with fewer than 10 Khmer characters.
-- `baseline/`: CoNLL-2002 / JSONL loader, BIO validator, leak-free document
-  splitter, subword-to-word alignment, exact span-level NER metrics & error
-  categorisation, UTF-8 HTML error report, 300-DPI evaluation charts, and CLIs
-  (`train_xlmr.py`, `evaluate.py`, `predict.py`) with `baseline/requirements-baseline.txt`
-  and `baseline/README.md` (ready to train on GPU once annotated data exists).
-- Tests: `tests/test_collectors.py`, `tests/test_cleaner.py`, `tests/test_baseline.py`.
-- Cleaner run on all three sources (output in `data/processed/`):
-  ODC 238 articles -> 10,351 sentences; VOA 200 -> 3,055; Wikipedia 50 -> 1,968.
-  Total 488 articles -> 15,374 sentences.
-- `huggingface_hub` installed in the venv; VOA and Wikipedia raw files
-  downloaded from the Hugging Face dataset into `data/raw/`.
-- ODC blog inspected (5 posts): report in
-  `data/processed/odc_blog_inspection.html`. Posts live at `/km/<slug>/`,
-  not under `/km/blog/`; about 335 posts.
+- VOA collector (`collector/voa_khmer_scraper.py`). The Wikipedia and ODC
+  collectors and their tests were removed from `main` (see above).
+- VOA collector options: `--spread` (all archive sitemaps, articles spread
+  over time by id, `--seed`), `--min-year`, `--max-per-year`,
+  `--max-per-section`, `--exclude`. Saves a `section` field (JSON-LD
+  `articleSection`). Khmer-only check: skips the section
+  "VOA Khmer in English" and articles with less than 50% Khmer characters
+  (on resume, such saved articles do not count towards the limits).
+  `--favour-economy` (+ `--favour-share`, default 0.25) tries URLs whose
+  slug has economy words more often.
+- Wire check (`wire_reason`): agency name in the author or the first 1,000
+  characters; AP/AFP/Reuters in the last 2 paragraphs; and (2026-11-30) an
+  agency cited as a source anywhere (`WIRE_SOURCE_RE`: "ទីភ្នាក់ងារ…",
+  "សារព័ត៌មាន…", "យោងតាម/បើតាម", "ប្រាប់" before the name, or
+  "រាយការណ៍/ទទួលបាន/ឱ្យដឹង" right after it; a bare mention is not enough).
+  It flagged 16 of the 500 articles (all of the articles that mention an
+  agency at all). No Khmer spellings of the agency names were found.
+- Economy check (2026-11-29): the economy section (សេដ្ឋកិច្ច) is small, 6 of
+  418 Khmer articles in the sample (about 1.4%). Economy/business stories are
+  mostly filed under Cambodia/International/America. 3,177 of 71,916 archive
+  URLs have an economy word in the slug; about 24 of 26 such sample articles
+  were real economy/business stories.
+- `collector/finalise_raw.py`: moves articles that fail the Khmer-only check
+  or the wire check to a `--removed` file (appends, never deletes) and caps
+  the count with `--keep`/`--seed`. The exact commands behind the v1 data
+  are in README "How the v1 data was made".
+- `collector/check_wire_credits.py` (read-only): 0 of the 484 articles in
+  `voa_khmer_v1.jsonl` fail the wire check.
+- `cleaner/clean_text.py`: removes hidden characters (incl. U+200D),
+  normalises spaces, removes a space or ZWSP right after coeng (្),
+  fixes Khmer typing order and vowel encoding, removes
+  repeated marks, stores subscript ដ/ត one way (`្ត`, except `្ដ` after
+  `ណ`); removes VOA boilerplate (call-in advert, media placeholder, "listen
+  to…៖" notices, translator credits, bracketed byline, reporter intro and
+  end-of-article sign-offs, a final "…as follows៖" sentence); joins lines
+  that do not end a sentence (short paragraph-starting lines are headings
+  and are not joined, except in hard-wrapped articles where over half the
+  lines are unterminated); splits at `។ ៕ ៚ ? !` but not at `? !` inside
+  «» quotes; drops pieces under 10 Khmer characters and pieces without an
+  end mark (headings, captions, gallery links).
+- `tools/lists.py` and `tools/build_check.py`: review lists a-f (no end
+  mark, ends with ៖, under 20 Khmer characters, over 400 characters, text
+  repeated 3+ times, over 30% Latin) and `reports/cleaner_check.html`
+  (gitignored) with list g (30 random sentences from 2010-2013 and 30 from
+  2020-2025, seed 42).
+- Tests: `tests/test_collectors.py` (VOA), `tests/test_cleaner.py`,
+  `tests/test_checker.py`, `tests/test_baseline.py`.
+- v1 data (2026-11-30): `data/raw/voa_khmer/voa_khmer_v1.jsonl` (484 Khmer
+  articles, 2010-2025, 33 sections, top-up run with seed 43; renamed from
+  `voa_khmer_500.jsonl`) and `data/processed/voa_khmer_v1_sentences.jsonl`
+  (10,476 sentences). Review lists: a 0, b 0, c 70 (real short sentences,
+  kept; no target), d 108, e 0, f 37. The 82 non-Khmer articles (80 "VOA
+  Khmer in English", 2 under 50% Khmer) and the 16 wire-cited articles are
+  in `../khmerannotate_archive/data/raw/voa_khmer/voa_khmer_removed.jsonl`;
+  the old 200-article file and the local Wikipedia data are in
+  `../khmerannotate_archive/` too (outside the repo, nothing deleted).
+- `huggingface_hub` installed in the venv.
+- Hugging Face dataset (2026-11-30): holds only
+  `voa_khmer/voa_khmer_v1.jsonl` (484 articles) and
+  `processed/voa_khmer_v1_sentences.jsonl` (10,476 sentences) with a data
+  card; commit `dfdeba89`, tagged `data-v1`. The code for this data is
+  tagged `data-v1` on GitHub.
+- data-v1.1 (2026-11-30): the cleaner removes a space right after coeng
+  (3 cases); 3 sentences changed, still 10,476 sentences with the same ids,
+  raw file unchanged. Hugging Face: processed file and card updated, tagged
+  `data-v1.1`.
+- Collector contact address (2026-11-30): the User-Agent address comes from
+  `KHMERANNOTATE_CONTACT_EMAIL`; the default is the placeholder
+  `khmerannotate-research@example.com` (the repo is public, so never put a
+  real address in code). The old personal address is still in git history
+  (not rewritten, by decision).
+- README has a "Data versions" note (data-v1, data-v1.1) with
+  `--revision` download commands.
+- Annotation samples (2026-11-30): `tools/sample_sentences.py` (seed 42,
+  20-400 characters, round-robin over all 484 articles) ->
+  `data/samples/pilot.jsonl` (60 sentences, 60 articles) and `main.jsonl`
+  (2,000; 325 articles give 4, 148 give 5, 11 give fewer).
+- Segmenter chosen (2026-11-30): khmercut neural (Apache-2.0), after comparing
+  9 variants on 30 pilot sentences (`reports/segmenter_compare.html`):
+  khmercut CRF/neural, khmer-nltk, khmer-segmenter (com/mor),
+  khmer-viterbi-segmenter (dictionary non-commercial), ICU (breaks unknown
+  names into syllables), khmersm (no licence, numpy<2 pin), khmer-nlp-kcc
+  (breaks Latin names into letters). `tools/segment.py` adds `tokens` and
+  `space_after`; after khmercut it splits punctuation (។ ៕ ? ! « » " ( ) ៖)
+  into its own token and joins adjacent digit tokens (samples-v1.1: 274
+  tokens split, 140 digit joins, 320 of 2,060 sentences changed; pilot 35.3,
+  main 32.3 tokens per sentence; all rebuild the original text exactly).
+- INCEpTION files (2026-11-30): `tools/to_inception.py` writes CoNLL-U to
+  `data/samples/inception/` (pilot.conllu, main_01..main_40.conllu, 50
+  sentences each, plus manifest.jsonl). `# sent_id` carries the sentence id;
+  SpaceAfter=No keeps the text. Tested with INCEpTION 42.1's own DKPro
+  ConllUReader/Writer (from the jar): ids, sentence text and token counts kept
+  60/60, document text = sentences one per line, export writes sent_id back.
+  Not yet tried in the INCEpTION web UI.
+- Hugging Face samples (2026-11-30): `samples/` (pilot.jsonl, main.jsonl,
+  *_tokens.jsonl, inception/*.conllu, inception/manifest.jsonl; 46 files)
+  uploaded in commit `5205eaf2`, tagged `samples-v1`; data card has an
+  "Annotation samples" section. samples-v1.1 (commit `c322116c`): new
+  token files and CoNLL-U files after the punctuation/digit fixes (43 files
+  changed). Download only the INCEpTION files with
+  `hf download KhmerAnnotate/khmer-ner-raw --repo-type dataset --revision
+  samples-v1.1 --include "samples/inception/*" --local-dir data`.
+- Guideline v1: `guidelines/annotation_guideline_v1.md` (PER/LOC/ORG,
+  flat word-level IOB2, UNER-based; titles and location type words outside
+  spans, org type words inside).
+- `checker/` (2026-12-03): `ner_io.py` reads INCEpTION exports into
+  sentences (sent_id, tokens, IOB2 tags): WebAnno TSV 3 (keeps
+  `#Sentence.id`), CoNLL 2002 (space-separated, no ids; matched to the source
+  by order or text) and CoNLL-U with NER in MISC or an 11th column; fails if
+  there are no NER labels. INCEpTION 42.1's CoNLL-U exporter writes no NER
+  (checked in the jar), so export TSV 3 or CoNLL 2002. Tools:
+  `validate_export.py`, `agreement.py` (span P/R/F1, token kappa,
+  disagreements.csv), `label_checker.py` (word lists in
+  `checker/label_rules.toml`), `plan_assignments.py` (round-robin pairs, 4
+  double files spread evenly), `dataset_stats.py`. Tests:
+  `tests/test_checker.py` with synthetic fixtures in `tests/fixtures/checker/`
+  made by INCEpTION 42.1's real exporters (`.gitattributes` keeps their bytes).
+- Checker stress test (2026-12-03, branch feature/checker): synthetic TSV 3
+  exports of all 41 real source files in the exact layout of a real 42.5
+  export (2 fake annotators, 3,414 spans, 385 planted changes) -> every tool
+  matched the planted results; all CLIs run in under 1 s. Real 42.5 pilot
+  export validated clean (sent_ids kept). INCEpTION writes TSV tokens and
+  #Text unescaped ([ ] | * -> raw), so the reader now unescapes only
+  reserved characters. Data issue found: 2 sample tokens still contain HTML
+  entities (&laquo; / &raquo;); the cleaner does not decode HTML entities.
+- Assignment plan for main_01..40 (6 annotators) is in reports/assignments.csv
+  (gitignored; made with checker/plan_assignments.py).
+- `baseline/` (2026-12-04, branch feat/xlmr-model): XLM-RoBERTa NER pipeline
+  (`data.py`, `metrics.py`, `train_xlmr.py`, `evaluate.py`, `predict.py`,
+  `requirements-baseline.txt`, `README.md`). Reads WebAnno TSV 3, CoNLL-2002
+  (with optional `--source` `.conllu`), CoNLL-U, JSONL, or folders directly
+  via `checker/ner_io.py`, derives article `doc_id` from `#Sentence.id` for
+  leak-free 80/10/10 splitting, aligns word IOB2 labels to subwords, computes
+  exact span P/R/F1 + error categories + UTF-8 HTML error report + 4x 300-DPI
+  charts, and supports local `--dry-run` without PyTorch. Tests in
+  `tests/test_baseline.py` (incl. real INCEpTION fixtures).
 
 Open:
-- ODC blog collector (`--include-blog`): proposal for skip rules is waiting
-  for the team's OK; no code written yet.
-- The Hugging Face dataset holds VOA and Wikipedia only; ODC raw data is not
-  uploaded there.
-- Wikipedia: 236 short sentences dropped by the cleaner (not yet looked at).
+- 2010, 2011, 2013 and 2025 have few articles (7, 11, 3, 8).
+- `។` inside «» quotes still ends a sentence, so a long quote becomes
+  several sentences (`«…។`, `…»។`); most of the 70 short sentences in list c
+  are such quote pieces or short quoted speech.
 - The subscript ដ/ត rule was written from memory of SIL's `khnormal` and is
-  unverified; it rewrites ODC's usual `ណ្ត` spelling (1,401 changes). The team
-  must decide whether to keep it.
-- Word segmentation for word-by-word annotation (candidate: `khmer-nltk`;
-  zero-width spaces in ODC text are word boundaries and are currently removed
-  unless `--keep-zwsp` is used).
-- Output still contains headings, date lines and source captions (about 9%),
-  46 duplicate sentences and a few very long sentences.
+  unverified (it made 1,401 changes on ODC text). The team must decide
+  whether to keep it.
+- The script that builds `reports/data_viewer.html` is not in the repo yet.
 - The spaced `។ ល។` variant is split wrongly.

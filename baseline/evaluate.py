@@ -347,7 +347,17 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument("--model-dir", type=Path, help="saved Hugging Face checkpoint directory")
-    parser.add_argument("--data", type=Path, help="labeled CoNLL-2002 / JSONL file (required with --model-dir)")
+    parser.add_argument(
+        "--data",
+        type=Path,
+        help="labeled file or folder (.tsv, .conll, .conllu, .jsonl; required with --model-dir)",
+    )
+    parser.add_argument(
+        "--source",
+        type=Path,
+        default=None,
+        help="optional source .conllu file or folder to attach sent_id to CoNLL-2002 exports",
+    )
     parser.add_argument(
         "--predictions",
         type=Path,
@@ -374,7 +384,7 @@ def main(argv: Iterable[str] | None = None) -> int:
         if args.repair_bio:
             pred_tags = [repair_bio_tags(tags) for tags in pred_tags]
     elif args.model_dir is not None and args.data is not None:
-        sentences = load_dataset_file(args.data, require_tags=True)
+        sentences = load_dataset_file(args.data, require_tags=True, source=args.source)
         pred_tags, truncated_words = run_model_inference(
             args.model_dir,
             sentences,

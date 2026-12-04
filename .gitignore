@@ -11,15 +11,12 @@ outputs/
 checkpoints/
 wandb/
 
-# Wikipedia dumps
-*.xml.bz2
-*.xml
-
 # --- Python ---
 __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
+.venv-seg/
 venv/
 env/
 .ipynb_checkpoints/
@@ -35,3 +32,5 @@ desktop.ini
 # Secrets
 .env
 tmp/
+# Local reports (contain article text)
+reports/

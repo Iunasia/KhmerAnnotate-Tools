@@ -81,8 +81,9 @@ def set_global_seed(seed: int) -> None:
 def _load_splits(
     args: argparse.Namespace,
 ) -> tuple[list[Sentence], list[Sentence], list[Sentence]]:
+    source = getattr(args, "source", None)
     if args.input is not None:
-        all_sentences = load_dataset_file(args.input, require_tags=True)
+        all_sentences = load_dataset_file(args.input, require_tags=True, source=source)
         train_sents, dev_sents, test_sents = split_by_document(
             all_sentences,
             train_ratio=args.train_ratio,
@@ -93,11 +94,11 @@ def _load_splits(
         return train_sents, dev_sents, test_sents
 
     if args.train is None or args.dev is None:
-        raise SystemExit("Provide either --input <file> or both --train and --dev.")
+        raise SystemExit("Provide either --input <file-or-dir> or both --train and --dev.")
 
-    train_sents = load_dataset_file(args.train, require_tags=True)
-    dev_sents = load_dataset_file(args.dev, require_tags=True)
-    test_sents = load_dataset_file(args.test, require_tags=True) if args.test else []
+    train_sents = load_dataset_file(args.train, require_tags=True, source=source)
+    dev_sents = load_dataset_file(args.dev, require_tags=True, source=source)
+    test_sents = load_dataset_file(args.test, require_tags=True, source=source) if args.test else []
     return train_sents, dev_sents, test_sents
 
 
@@ -265,10 +266,20 @@ def build_parser() -> argparse.ArgumentParser:
         description="Fine-tune XLM-RoBERTa (or mDeBERTa-v3) for Khmer NER on CoNLL-2002 data.",
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--input", type=Path, help="single annotated CoNLL/JSONL file to auto-split by doc_id")
-    parser.add_argument("--train", type=Path, help="training split (.conll or .jsonl)")
-    parser.add_argument("--dev", type=Path, help="development/validation split (.conll or .jsonl)")
-    parser.add_argument("--test", type=Path, help="optional test split (.conll or .jsonl)")
+    parser.add_argument(
+        "--input",
+        type=Path,
+        help="annotated file or folder (.tsv, .conll, .conllu, .jsonl) to auto-split by article ID",
+    )
+    parser.add_argument(
+        "--source",
+        type=Path,
+        default=None,
+        help="optional source .conllu file or folder (e.g. data/samples/inception) to attach sent_id to CoNLL-2002 exports",
+    )
+    parser.add_argument("--train", type=Path, help="training split file or folder (.tsv, .conll, .conllu, .jsonl)")
+    parser.add_argument("--dev", type=Path, help="development/validation split file or folder")
+    parser.add_argument("--test", type=Path, help="optional test split file or folder")
     parser.add_argument("--train-ratio", type=float, default=0.8)
     parser.add_argument("--dev-ratio", type=float, default=0.1)
     parser.add_argument("--test-ratio", type=float, default=0.1)

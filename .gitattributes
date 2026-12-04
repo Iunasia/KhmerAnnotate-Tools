@@ -1,0 +1,2 @@
+# Test fixtures are exact copies of INCEpTION export output: keep their bytes.
+tests/fixtures/** -text

@@ -324,5 +324,60 @@ class BaselineCliTests(unittest.TestCase):
                 )
 
 
+class TeamInceptionFixtureIntegrationTests(unittest.TestCase):
+    FIXTURES = Path(__file__).resolve().parent / "fixtures" / "checker"
+
+    def test_doc_id_extracted_from_team_sent_id(self):
+        self.assertEqual(bdata.doc_id_from_sent_id("voa_khmer_v1-7956321-0003"), "voa_khmer_v1-7956321")
+        self.assertEqual(bdata.doc_id_from_sent_id("voa_khmer_v1-7956321-0010"), "voa_khmer_v1-7956321")
+        # Short 1-hyphen fixture IDs keep doc_id empty so each sentence remains its own group.
+        self.assertEqual(bdata.doc_id_from_sent_id("fx-0001"), "")
+
+    def test_loads_webanno_tsv3_conllu_and_conll2002_with_source(self):
+        tsv_sents = bdata.load_dataset_file(self.FIXTURES / "annotator_A.tsv")
+        conllu_col11 = bdata.load_dataset_file(self.FIXTURES / "annotator_A_col11.conllu")
+        conllu_misc = bdata.load_dataset_file(self.FIXTURES / "annotator_A_misc.conllu")
+        conll_with_src = bdata.load_dataset_file(
+            self.FIXTURES / "annotator_A.conll",
+            source=self.FIXTURES / "source.conllu",
+        )
+
+        for loaded in (tsv_sents, conllu_col11, conllu_misc, conll_with_src):
+            self.assertEqual(len(loaded), 4)
+            self.assertEqual([s.sent_id for s in loaded], ["fx-0001", "fx-0002", "fx-0003", "fx-0004"])
+            self.assertEqual(loaded[0].tags, ["O", "B-PER", "I-PER", "O", "O", "O", "B-ORG", "I-ORG", "O"])
+            self.assertEqual(loaded[3].tags, ["B-PER", "I-PER", "O", "O", "B-LOC", "O", "B-ORG", "O"])
+
+    def test_dry_run_accepts_tsv3_folder_input(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            exports = root / "exports"
+            exports.mkdir()
+            # Copy fixture with realistic voa_khmer_v1-<doc>-<sent> IDs across 2 files
+            tsv_text = (self.FIXTURES / "annotator_A.tsv").read_text(encoding="utf-8")
+            (exports / "main_01.tsv").write_text(
+                tsv_text.replace("fx-0001", "voa_khmer_v1-1001-0001")
+                .replace("fx-0002", "voa_khmer_v1-1001-0002")
+                .replace("fx-0003", "voa_khmer_v1-1002-0001")
+                .replace("fx-0004", "voa_khmer_v1-1003-0001"),
+                encoding="utf-8",
+            )
+            (exports / "main_02.tsv").write_text(
+                tsv_text.replace("fx-0001", "voa_khmer_v1-1004-0001")
+                .replace("fx-0002", "voa_khmer_v1-1005-0001")
+                .replace("fx-0003", "voa_khmer_v1-1006-0001")
+                .replace("fx-0004", "voa_khmer_v1-1007-0001"),
+                encoding="utf-8",
+            )
+            out_dir = root / "run"
+            code = btrain.main(["--input", str(exports), "--output-dir", str(out_dir), "--dry-run"])
+            self.assertEqual(code, 0)
+            train = bdata.read_conll(out_dir / "splits" / "train.conll")
+            dev = bdata.read_conll(out_dir / "splits" / "dev.conll")
+            test = bdata.read_conll(out_dir / "splits" / "test.conll")
+            self.assertEqual(len(train) + len(dev) + len(test), 8)
+            self.assertFalse(bdata.verify_no_leakage(train, dev, test)["has_doc_leakage"])
+
+
 if __name__ == "__main__":
     unittest.main()

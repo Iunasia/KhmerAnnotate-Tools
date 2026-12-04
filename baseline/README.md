@@ -1,66 +1,64 @@
 # Baseline XLM-RoBERTa NER (`baseline/`)
 
 Training, evaluation, error analysis, and prediction scripts for Khmer NER
-with flat whole-word BIO labels (`O`, `B-PER`, `I-PER`, `B-LOC`, `I-LOC`,
+with flat whole-word IOB2 labels (`O`, `B-PER`, `I-PER`, `B-LOC`, `I-LOC`,
 `B-ORG`, `I-ORG`).
 
-## Expected input format (CoNLL-2002)
+## Supported input formats (single file or folder)
 
-One word and one BIO tag per line (tab or space separated), with a blank line
-between sentences. Optional `# doc_id = ...` or `# url = ...` comments keep
-sentences from the same article together during splitting so there is no
-train/test leakage.
+Works directly with the INCEpTION export formats validated by `checker/`:
 
-```text
-# doc_id = voa-12345
-# url = https://khmer.voanews.com/a/example/12345.html
-លោក	O
-សុខ	B-PER
-ដារ៉ា	I-PER
-នៅ	O
-ភ្នំពេញ	B-LOC
-។	O
-```
+1. **WebAnno TSV 3 (`.tsv`, recommended):** Reads INCEpTION's native TSV 3
+   exports via `checker/ner_io.py` and keeps `#Sentence.id` (e.g.
+   `voa_khmer_v1-7956321-0003`), automatically extracting the article ID so
+   sentences from the same news story never leak across train/dev/test.
+2. **CoNLL-2002 (`.conll`, `.bio`, `.txt`):** One `word<TAB>TAG` per line.
+   Pass `--source data/samples/inception` to match sentences back to their
+   source `.conllu` files and recover article IDs before splitting.
+3. **CoNLL-U with NER (`.conllu`):** Tags in `MISC` (`NER=B-PER`) or column 11.
+4. **Pre-tokenized JSONL (`.jsonl`):** `{"tokens": [...], "tags": [...], "doc_id": "..."}`.
 
-Pre-tokenized `.jsonl` files (`{"tokens": [...], "tags": [...], "doc_id": "..."}`)
-are also accepted.
+Both single files and folders (e.g. `exports/final/` containing `main_01.tsv`
+through `main_40.tsv`) are accepted.
 
-## 1. Validate data locally (no GPU or PyTorch required)
+## 1. Validate & create leak-free splits locally (no GPU or PyTorch required)
 
-Before uploading curated data to a GPU machine, validate BIO tags and check
-for document leakage:
+From a folder of curated WebAnno TSV 3 exports:
 
 ```bash
 python baseline/train_xlmr.py \
-  --train data/curated/train.conll \
-  --dev data/curated/dev.conll \
-  --test data/curated/test.conll \
-  --dry-run
-```
-
-If you have one combined annotated file instead of pre-split files, pass
-`--input` to create leak-free 80/10/10 document splits automatically:
-
-```bash
-python baseline/train_xlmr.py \
-  --input data/annotated/all_curated.conll \
+  --input exports/final \
   --output-dir outputs/xlmr_baseline \
   --dry-run
 ```
 
-## 2. Train on a GPU (recommended: Google Colab free T4)
-
-`xlm-roberta-base` has 278M parameters and is much faster and safer to train
-on a GPU than on an 8 GB CPU laptop.
+Or from CoNLL-2002 exports (attaching sentence/article IDs from the source
+`.conllu` folder):
 
 ```bash
-# On Google Colab (with Runtime -> Change runtime type -> T4 GPU)
+python baseline/train_xlmr.py \
+  --input exports/final \
+  --source data/samples/inception \
+  --output-dir outputs/xlmr_baseline \
+  --dry-run
+```
+
+This validates IOB2 sequences, splits `80/10/10` grouped by article ID
+(`--seed 42`), checks for zero document leakage, and writes reproducible
+CoNLL-2002 splits to `outputs/xlmr_baseline/splits/` (`train.conll`,
+`dev.conll`, `test.conll`).
+
+## 2. Train on a GPU (recommended: Google Colab free T4)
+
+`xlm-roberta-base` has 278M parameters and trains in a few minutes on a T4 GPU:
+
+```bash
 pip install -r baseline/requirements-baseline.txt
 
 python baseline/train_xlmr.py \
-  --train data/curated/train.conll \
-  --dev data/curated/dev.conll \
-  --test data/curated/test.conll \
+  --train outputs/xlmr_baseline/splits/train.conll \
+  --dev outputs/xlmr_baseline/splits/dev.conll \
+  --test outputs/xlmr_baseline/splits/test.conll \
   --output-dir outputs/xlmr_baseline \
   --epochs 8 \
   --batch-size 16 \
@@ -68,14 +66,23 @@ python baseline/train_xlmr.py \
   --seed 42
 ```
 
+Or train directly from a folder of curated `.tsv` exports in one command:
+
+```bash
+python baseline/train_xlmr.py \
+  --input exports/final \
+  --output-dir outputs/xlmr_baseline \
+  --epochs 8 --batch-size 16 --learning-rate 3e-5 --seed 42
+```
+
 To compare against `microsoft/mdeberta-v3-base`, change only `--model-name`:
 
 ```bash
 python baseline/train_xlmr.py \
   --model-name microsoft/mdeberta-v3-base \
-  --train data/curated/train.conll \
-  --dev data/curated/dev.conll \
-  --test data/curated/test.conll \
+  --train outputs/xlmr_baseline/splits/train.conll \
+  --dev outputs/xlmr_baseline/splits/dev.conll \
+  --test outputs/xlmr_baseline/splits/test.conll \
   --output-dir outputs/mdeberta_baseline
 ```
 
@@ -94,7 +101,7 @@ From a saved checkpoint:
 ```bash
 python baseline/evaluate.py \
   --model-dir outputs/xlmr_baseline/best_model \
-  --data data/curated/test.conll \
+  --data outputs/xlmr_baseline/splits/test.conll \
   --history outputs/xlmr_baseline/training_history.json \
   --output-dir outputs/xlmr_baseline/eval
 ```
@@ -117,7 +124,7 @@ spans properly), and 4 PNG charts (`per_entity_prf1.png`,
 ```bash
 python baseline/predict.py \
   --model-dir outputs/xlmr_baseline/best_model \
-  --input data/cleaned/unlabeled_segmented.txt \
+  --input data/samples/pilot_tokens.jsonl \
   --output outputs/predictions.jsonl
 ```
 

@@ -1,13 +1,15 @@
-"""CoNLL-2002 / JSONL dataset I/O, BIO validation, splitting, and subword alignment.
+"""Dataset I/O (WebAnno TSV 3, CoNLL-2002, CoNLL-U, JSONL), BIO validation,
+document-grouped splitting, and subword label alignment.
 
 Standard label set (flat whole-word IOB2):
     O, B-PER, I-PER, B-LOC, I-LOC, B-ORG, I-ORG
 
-Supports both:
-- CoNLL-2002 files (``word<TAB>TAG`` or ``word TAG``, blank lines between
-  sentences, optional ``# key = value`` metadata comments such as ``# doc_id``
-  or ``# url``, and ``-DOCSTART-`` markers).
-- Pre-tokenized JSONL files (``{"tokens": [...], "tags": [...], "doc_id": ...}``).
+Supports single files or folders containing:
+- WebAnno TSV 3 (``.tsv``, recommended INCEpTION export — keeps ``#Sentence.id``)
+- CoNLL-2002 (``.conll``, ``.txt``, ``.bio``; optionally matched to ``--source``
+  ``.conllu`` files via ``checker.ner_io`` to recover sentence/article IDs)
+- CoNLL-U with NER tags in MISC or column 11 (``.conllu``)
+- Pre-tokenized JSONL (``{"tokens": [...], "tags": [...], "doc_id": ...}``)
 """
 
 from __future__ import annotations
@@ -258,11 +260,89 @@ def read_jsonl_dataset(path: Path, *, require_tags: bool = True) -> list[Sentenc
     return sentences
 
 
-def load_dataset_file(path: Path, *, require_tags: bool = True) -> list[Sentence]:
-    """Load either a ``.jsonl`` or CoNLL-2002 (``.conll``, ``.txt``, ``.bio``) file."""
+def doc_id_from_sent_id(sent_id: str | None) -> str:
+    """Derive article/document ID from cleaner sentence IDs like ``voa_khmer_v1-7956321-0003``.
+
+    Sentence IDs produced by ``cleaner/clean_text.py`` follow
+    ``<prefix>-<article_id>-<sentence_index>`` (at least two hyphens). Stripping
+    the trailing ``-<digits>`` groups all sentences from the same article
+    together during splitting so there is zero train/test leakage.
+    """
+    if not sent_id:
+        return ""
+    match = re.match(r"^(.+-.+)-(\d+)$", sent_id.strip())
+    return match.group(1) if match else ""
+
+
+def _load_via_checker_ner_io(
+    path: Path,
+    *,
+    source: Path | None = None,
+    allow_empty: bool = False,
+) -> list[Sentence]:
+    """Read WebAnno TSV 3, CoNLL-U, or CoNLL-2002 exports using ``checker.ner_io``."""
+    from checker import ner_io
+
+    doc = ner_io.read_export(path, fmt="auto", allow_empty=allow_empty)
+    if source is not None:
+        ner_io.attach_source(doc, source)
+
+    sentences: list[Sentence] = []
+    for item in doc.sentences:
+        sent_id = item.sent_id or ""
+        doc_id = doc_id_from_sent_id(sent_id)
+        meta: dict[str, str] = {"source_file": doc.path.name}
+        if item.text:
+            meta["text"] = item.text
+        sentences.append(
+            Sentence(
+                tokens=list(item.tokens),
+                tags=list(item.tags),
+                doc_id=doc_id,
+                sent_id=sent_id,
+                meta=meta,
+            )
+        )
+    return sentences
+
+
+def load_dataset_file(
+    path: Path,
+    *,
+    require_tags: bool = True,
+    source: Path | None = None,
+    allow_empty: bool = False,
+) -> list[Sentence]:
+    """Load one file or a folder of WebAnno TSV 3, CoNLL-2002, CoNLL-U, or JSONL files."""
     path = Path(path)
-    if path.suffix.lower() == ".jsonl":
+    if path.is_dir():
+        patterns = ("*.tsv", "*.conll", "*.conllu", "*.jsonl", "*.bio")
+        files = sorted({file for pat in patterns for file in path.glob(pat)})
+        if not files:
+            raise ValueError(f"{path}: no dataset files found ({', '.join(patterns)})")
+        combined: list[Sentence] = []
+        for file_path in files:
+            combined.extend(
+                load_dataset_file(
+                    file_path,
+                    require_tags=require_tags,
+                    source=source,
+                    allow_empty=allow_empty,
+                )
+            )
+        return combined
+
+    suffix = path.suffix.lower()
+    if suffix == ".jsonl":
         return read_jsonl_dataset(path, require_tags=require_tags)
+
+    if require_tags:
+        # Detect WebAnno TSV 3 or CoNLL-U (or CoNLL-2002 paired with --source .conllu)
+        head = path.read_text(encoding="utf-8-sig").splitlines()[:5]
+        is_tsv3 = any(line.startswith("#FORMAT=WebAnno TSV 3") for line in head[:3])
+        if is_tsv3 or suffix in (".tsv", ".conllu") or source is not None:
+            return _load_via_checker_ner_io(path, source=source, allow_empty=allow_empty)
+
     return read_conll(path, require_tags=require_tags)
 
 
