@@ -125,6 +125,8 @@ Excluded type words: ប្រទេស, ខេត្ត, ក្រុង, ទ�
 - ក្រុមអង្គការការពារសិទ្ធិមនុស្សអន្តរជាតិ [The Observatory]ORG ("an international human rights group, The Observatory")
 - អង្គការជនភៀសខ្លួន [Refugees International]ORG ("the refugee organization Refugees International")
 
+**Exception: the Khmer word translates part of the real name.** If the organization's real name contains that word (Council, Party, Ministry…), it is a type word and stays inside the span (4.3): [ក្រុមប្រឹក្សា ACC]ORG, because ACC is the American Chemistry *Council*. Test: does the word appear in the organization's full name? Yes → include it. No → it is only a description → leave it out.
+
 **4.8 "Of X" inside an organization name (project decision).** If "of X" is part of the organization's official name (it would appear on the organization's own logo or letterhead), it stays inside the ORG span. If it only tells the reader which country the organization belongs to, it is a separate LOC span.
 
 - [ធនាគារជាតិនៃកម្ពុជា]ORG (National Bank of Cambodia): one span
